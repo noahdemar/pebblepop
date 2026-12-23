@@ -1,0 +1,1453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pebble Pop Drive-Thru</title>
+<meta name="claude:search" content="A 3D Christmas soda drive-thru game for families, set in Provo, Utah. Players hold to pour fizzy drinks, add ice, syrups, cream and toppings for customers, decorate the shop with coins, add their own faces, or pass the phone around in a scored party mode. A cooking and shop game about dirty soda.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  :root { --ink: #2b2150; --pink: #f2478f; --gold: #ffc61f; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font-family: "Chalkboard SE", "Comic Sans MS", "Trebuchet MS", system-ui, sans-serif; color: var(--ink); background: #2a2f7a; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; position: relative; }
+  #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 3px solid var(--ink); border-radius: 16px; padding: 8px 14px; background: linear-gradient(#fff, #e9e4fb); box-shadow: 0 4px 0 var(--ink); touch-action: manipulation; }
+  button:active, button.held { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  button:focus-visible, .filebtn:focus-within, input:focus-visible { outline: 4px solid #1d7bff; outline-offset: 2px; }
+  .big { font-size: 1.25rem; padding: 12px 22px; }
+  .pink { background: linear-gradient(#e43c7f, #c4215f); color: #fff; }
+  .green { background: linear-gradient(#218a48, #146b35); color: #fff; }
+  .ic { width: 1.45em; height: 1.45em; vertical-align: -.4em; overflow: visible; flex: none; }
+
+  /* over the 3D view */
+  #hud { position: absolute; inset: 0; pointer-events: none; padding: 8px; display: flex; flex-direction: column; gap: 6px; max-width: 760px; margin: 0 auto; }
+  #hud button { pointer-events: auto; }
+  #bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  #bar button { padding: 3px 7px; border-radius: 12px; }
+  #bar .ic { width: 26px; height: 26px; vertical-align: middle; }
+  #status { background: rgba(255,255,255,.94); border: 3px solid var(--ink); border-radius: 14px; padding: 4px 12px; font-weight: bold; white-space: nowrap; }
+  #status .ic { width: 1.3em; height: 1.3em; }
+  #status.hurry { background: #ffd0d6; }
+  #ticket { font: inherit; text-align: left; background: rgba(255,255,255,.94); border: 3px solid var(--ink); border-radius: 16px; padding: 6px 10px; box-shadow: none; width: 100%; }
+  #ticket:active { transform: none; }
+  #says { font-weight: bold; display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: .95rem; }
+  #says span:last-child:not(:first-child) { white-space: nowrap; }
+  #wants { display: flex; flex-wrap: wrap; gap: 4px; }
+  .want { border-radius: 9px; background: #efeaff; padding: 1px 7px 1px 4px; font-size: .85rem; border: 2px solid transparent; display: inline-flex; align-items: center; gap: 4px; }
+  .want .ic { width: 19px; height: 19px; }
+  .want.done { background: #d5f7de; border-color: #2f9e55; }
+  .corner { position: absolute; bottom: 12px; min-width: 84px; }
+  .corner .ic { width: 38px; height: 38px; display: block; margin: 0 auto; }
+  #trashBtn { left: 10px; font-size: .9rem; } #serveBtn { right: 10px; font-size: 1.1rem; }
+  #serveBtn.ready { animation: pulse .7s ease-in-out infinite alternate; }
+  @keyframes pulse { to { transform: scale(1.1); } }
+  #toast { position: absolute; left: 50%; top: 47%; transform: translate(-50%,-50%); text-align: center; font-weight: bold; font-size: 1.35rem; background: rgba(255,255,255,.96); border: 4px solid var(--ink); border-radius: 22px; padding: 10px 20px; width: max-content; max-width: 88%; animation: popin .3s cubic-bezier(.3,1.6,.5,1); }
+  #toast small { display: block; font-size: .9rem; font-weight: normal; }
+  .stars .ic { width: 50px; height: 50px; margin: 0 1px; }
+  @keyframes popin { from { transform: translate(-50%,-50%) scale(.3); opacity: 0; } }
+
+  /* ingredient panel */
+  #panel { flex: none; background: linear-gradient(#fff4e2, #ffdcae); border-top: 4px solid var(--ink); padding: 8px max(8px, calc(50% - 372px)) 12px; }
+  #tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+  #tabs button { padding: 3px 0; font-size: .78rem; border-radius: 12px; }
+  #tabs .ic { display: block; width: 28px; height: 28px; margin: 0 auto 1px; }
+  #tabs .on, #choices .on { background: linear-gradient(#ffe98a, #ffc61f); }
+  #choices { display: grid; gap: 7px; height: 148px; margin-top: 10px; grid-auto-rows: 1fr; }
+  #choices button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px; font-size: .84rem; line-height: 1.05; min-width: 0; position: relative; }
+  #choices .ic { width: 34px; height: 34px; }
+  #hint { text-align: center; font-size: .85rem; margin: 6px 0 -6px; min-height: 1.2em; }
+  #bigPour { width: 100%; height: 170px; font-size: 1.7rem; }
+  #bigPour .ic { width: 60px; height: 60px; display: block; margin: 0 auto 6px; }
+
+  /* menus */
+  #screen { position: absolute; inset: 0; overflow: auto; padding: 18px 14px 28px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  #screen.dim { background: rgba(28,24,80,.72); }
+  #screen > * { flex: none; }
+  h1 { font-size: 2.5rem; line-height: 1.02; margin: 4px 0; color: #ff5c9d; text-shadow: 0 0 1px var(--ink), 2px 2px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 4px 5px 0 var(--ink); }
+  h2 { margin: 4px 0 8px; }
+  .card { background: #fffaf2; border: 3px solid var(--ink); border-radius: 22px; padding: 14px; box-shadow: 0 5px 0 var(--ink); width: 100%; max-width: 470px; }
+  .card p { margin: 6px 0; }
+  .grow { flex: 1 1 0 !important; min-height: 24vh; }
+  .menuBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 440px; }
+  .menuBtns .wide { grid-column: 1 / -1; font-size: 1.4rem; padding: 13px; }
+  .menuBtns button { padding: 9px 6px; }
+  .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; align-items: center; }
+  .small { font-size: .85rem; padding: 5px 10px; border-radius: 12px; }
+  .off { opacity: .6; }
+  .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 10px; }
+  .person { display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: bold; overflow-wrap: anywhere; min-width: 0; }
+  .pic { width: 72px; height: 72px; border-radius: 50%; border: 3px solid var(--ink); background: linear-gradient(#bfe3ff, #fff); object-fit: cover; }
+  .pic.huge { width: 130px; height: 130px; } .pic.tiny { width: 34px; height: 34px; border-width: 2px; vertical-align: middle; }
+  button.person { background: #fff; padding: 8px 4px; } button.person.on { background: linear-gradient(#d5f7de, #a9ebbb); }
+  .score { display: flex; align-items: center; gap: 10px; padding: 5px 4px; font-weight: bold; border-bottom: 2px dashed #dccfee; text-align: left; }
+  .score:last-child { border: 0; } .score span:nth-child(3) { flex: 1; overflow-wrap: anywhere; }
+  .podium { display: flex; align-items: flex-end; justify-content: center; gap: 6px; width: 100%; max-width: 440px; }
+  .podium div { flex: 1; min-width: 0; color: #fff; font-weight: bold; text-shadow: 0 2px 3px #000; overflow-wrap: anywhere; }
+  .podium b { display: block; border: 3px solid var(--ink); border-bottom: 0; border-radius: 12px 12px 0 0; font-size: 1.5rem; color: var(--ink); text-shadow: none; padding-top: 6px; margin-top: 4px; animation: up .8s ease-out backwards; transform-origin: bottom; }
+  @keyframes up { from { transform: scaleY(0); } }
+  .goods { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .goods button { padding: 8px 5px; font-size: .92rem; } .goods .owned { background: linear-gradient(#d5f7de, #a9ebbb); }
+  .goods .ic { width: 24px; height: 24px; }
+  ol { text-align: left; margin: 6px 0; padding-left: 26px; } li { margin: 4px 0; }
+  input[type=text] { font: inherit; font-size: 1.15rem; text-align: center; border: 3px solid var(--ink); border-radius: 14px; padding: 8px; width: 100%; max-width: 260px; user-select: text; -webkit-user-select: text; }
+  input[type=range] { width: 100%; max-width: 260px; }
+  #crop { width: 240px; height: 240px; border-radius: 50%; border: 5px solid var(--ink); touch-action: none; cursor: grab; background: #eee; }
+  .filebtn { display: inline-block; border: 3px solid var(--ink); border-radius: 16px; box-shadow: 0 4px 0 var(--ink); position: relative; overflow: hidden; }
+  .filebtn input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+
+  /* opening */
+  #film { position: absolute; inset: 0; z-index: 4; }
+  #map { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  #map span, #map b { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; }
+  #map span { font: 600 13px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 4px #000, 0 1px 3px #000; white-space: nowrap; margin: -6px 0 0 -40px; }
+  #map .water { font-style: italic; color: #cfeaff; } #map .state { font-size: 34px; letter-spacing: 14px; margin: -17px 0 0 -78px; }
+  #map b svg { position: absolute; left: -20px; top: -54px; filter: drop-shadow(0 4px 4px rgba(0,0,0,.5)); }
+  #map b i { position: absolute; left: 22px; top: -44px; font: 700 20px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 5px #000, 0 1px 3px #000; }
+  #cloud { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #film p { position: absolute; left: 0; right: 0; bottom: 76px; text-align: center; margin: 0; padding: 0 14px; font-size: 1.5rem; font-weight: bold; color: #fff; text-shadow: 0 2px 0 var(--ink), 0 0 8px var(--ink), 0 0 3px var(--ink); }
+  #skip { position: absolute; right: 12px; bottom: 16px; }
+  @media (max-height: 700px) { #choices { height: 118px; } #choices .ic { width: 26px; height: 26px; } #bigPour { height: 130px; } h1 { font-size: 2.1rem; } }
+  @media (max-width: 480px) { .want { font-size: .78rem; } #says { font-size: .88rem; } }
+  @media (max-height: 480px) { #choices { height: 60px; grid-auto-flow: column; grid-template-columns: none !important; grid-auto-columns: 1fr; } #tabs .ic { display: none; } #hint { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="hud" hidden>
+      <div id="bar"><button id="homeBtn" aria-label="Back to menu"></button><div id="status"></div><button id="muteBtn" aria-label="Sound on or off"></button></div>
+      <button id="ticket" aria-label="Order. Tap to hear it."><div id="says"></div><div id="wants"></div></button>
+      <button id="trashBtn" class="corner"></button>
+      <button id="serveBtn" class="corner green"></button>
+      <div id="toast" role="status" hidden></div>
+    </div>
+  </div>
+  <div id="panel" hidden>
+    <div id="mixer"><nav id="tabs"></nav><div id="hint"></div><div id="choices"></div></div>
+    <button id="bigPour" class="pink" hidden></button>
+  </div>
+  <div id="screen"></div>
+  <div id="film" hidden>
+    <div id="map" aria-hidden="true"></div>
+    <div id="cloud"></div><p id="filmText"></p><button id="skip">Skip</button>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+if (!window.THREE) { $("screen").innerHTML = '<div class="card"><h2>Almost there!</h2><p>The game needs the internet to load its 3D graphics. Check your connection, then reload.</p></div>'; throw new Error("three.js did not load"); }
+
+/* ---------- artwork (all drawn here, shaded with one shared "gloss") ---------- */
+const INK = "#2b2150";
+document.body.insertAdjacentHTML("afterbegin", `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <radialGradient id="gl" cx=".34" cy=".26" r=".85">
+    <stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".35" stop-color="#fff" stop-opacity=".12"/>
+    <stop offset=".65" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".34"/>
+  </radialGradient></defs></svg>`);
+// a shape filled with a flat colour, then glossed so it looks round
+const orb = (tag, at, fill, line = 3) => `<${tag} ${at} fill="${fill}"/><${tag} ${at} fill="url(#gl)" stroke="${INK}" stroke-width="${line}" stroke-linejoin="round"/>`;
+const circ = (x, y, r, f, l) => orb("circle", `cx="${x}" cy="${y}" r="${r}"`, f, l);
+const oval = (x, y, rx, ry, f, l, turn = 0) => orb("ellipse", `cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" transform="rotate(${turn} ${x} ${y})"`, f, l);
+const form = (d, f, l) => orb("path", `d="${d}"`, f, l);
+const line = (d, c, w) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+/* little pictures for ingredients and buttons, on a 48x48 grid */
+const cupShape = (x, y, w, h, fill) => form(`M${x-w/2} ${y} H${x+w/2} L${x+w*.34} ${y+h} H${x-w*.34} Z`, fill, 2.5)
+  + `<rect x="${x-w/2-2}" y="${y-3}" width="${w+4}" height="5" rx="2.5" fill="#fff" stroke="${INK}" stroke-width="2"/>` + line(`M${x+3} ${y-3} L${x+9} ${y-10}`, "#ff4f9a", 3.5);
+const cube = (x, y, r = 9) => `<g stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"><path d="M${x} ${y-r} l${r} ${r/2} l${-r} ${r/2} l${-r} ${-r/2} Z" fill="#f4fdff"/>
+  <path d="M${x-r} ${y-r/2} l${r} ${r/2} v${r} l${-r} ${-r/2} Z" fill="#bfe8ff"/><path d="M${x+r} ${y-r/2} l${-r} ${r/2} v${r} l${r} ${-r/2} Z" fill="#7ec6ee"/></g>`;
+const star = (fill, x = 24, y = 25, r = 21) => orb("path", `d="M${[...Array(10)].map((_, i) => {
+  const a = Math.PI * (i / 5 - .5), q = i % 2 ? r * .48 : r;
+  return `${(x + q * Math.cos(a)).toFixed(1)} ${(y + q * Math.sin(a)).toFixed(1)}`;
+}).join(" L")} Z"`, fill, 2.5);
+const speaker = form("M6 18 H14 L25 8 V40 L14 30 H6 Z", "#8c7bd6", 2.5);
+const slash = line("M8 8 L40 40", "#fff", 8) + line("M8 8 L40 40", "#e8334f", 4.5);
+
+const ICONS = {
+  small: () => cupShape(24, 19, 22, 23, "#ff8cbc"),
+  big:   () => cupShape(23, 11, 30, 34, "#ff8cbc"),
+  little:() => cube(24, 24, 12),
+  lots:  () => cube(14, 30, 10) + cube(34, 30, 10) + cube(24, 16, 10),
+  soda:  c => form("M19 10 H29 V16 Q35 21 35 28 V42 Q35 45 31 45 H17 Q13 45 13 42 V28 Q13 21 19 16 Z", c, 2.5)
+             + `<rect x="18" y="3" width="12" height="7" rx="2" fill="#e8334f" stroke="${INK}" stroke-width="2"/><rect x="13" y="28" width="22" height="9" fill="#fff" opacity=".85"/>` + circ(24, 32.5, 3, "#ff4f9a", 0),
+  syrup: c => line("M24 14 V5 H35 V9", INK, 4) + `<rect x="19" y="10" width="10" height="8" fill="#c6cbe0" stroke="${INK}" stroke-width="2"/>`
+             + form("M19 17 H29 Q36 20 36 27 V42 Q36 45 32 45 H16 Q12 45 12 42 V27 Q12 20 19 17 Z", c, 2.5) + `<rect x="16" y="28" width="16" height="10" rx="3" fill="#fff" opacity=".9"/>` + circ(24, 33, 3, c, 1),
+  cream: c => line("M34 20 Q47 22 34 37", INK, 4) + form("M9 10 L17 13 H35 Q38 30 34 43 Q34 45 31 45 H17 Q14 45 14 43 Q10 30 15 17 Z", "#8fd3ff", 2.5)
+             + form("M13 24 Q19 30 25 24 T37 25 Q37 36 34 43 H14 Q11 34 13 24 Z", c, 0),
+  lime:  () => circ(24, 24, 20, "#57b92c", 2.5) + `<circle cx="24" cy="24" r="15" fill="#eafcb4"/>` + [0,1,2,3,4,5,6,7].map(i => `<path d="M24 22 L20 11.5 Q24 9.5 28 11.5 Z" fill="#a9dd45" transform="rotate(${i*45} 24 24)"/>`).join(""),
+  cherry:() => line("M17 30 Q20 12 33 5 M33 31 Q34 18 33 5", "#3b7d2a", 3) + oval(38, 8, 8, 4, "#5fbf2f", 1.5, 25) + circ(15, 33, 11, "#e21d3c", 2.5) + circ(33, 35, 11, "#e21d3c", 2.5),
+  gummy: () => { const d = "M9 40 Q2 26 17 23 T28 17 Q34 3 42 13"; return line(d, INK, 13) + line(d, "#ffcf2e", 9) + `<path d="${d}" fill="none" stroke="#ff4f6e" stroke-width="9" stroke-dasharray="7 8"/>` + line("M10 34 Q9 27 18 26", "#fff", 2); },
+  sprinkles: () => [[8,14,35,"#ff3b8d"],[24,7,-20,"#ffd400"],[34,17,65,"#21c4ff"],[14,29,-55,"#7ed321"],[28,28,15,"#9b51e0"],[8,39,0,"#21c4ff"],[34,38,-35,"#ff3b8d"],[21,40,70,"#ffd400"]]
+             .map(([x,y,a,c]) => `<rect x="${x-2}" y="${y}" width="13" height="6" rx="3" fill="${c}" stroke="${INK}" stroke-width="1.6" transform="rotate(${a} ${x+4} ${y+3})"/>`).join(""),
+  bubbles: () => circ(18, 30, 13, "#7fd4ff", 2.5) + circ(34, 17, 9, "#a9e4ff", 2.5) + circ(36, 37, 6, "#a9e4ff", 2),
+  home:  () => form("M10 22 H38 V43 H10 Z", "#ffd27a", 2.5) + form("M4 24 L24 6 L44 24 Z", "#f2478f", 2.5) + `<rect x="20" y="29" width="9" height="14" rx="2" fill="#8c5a36" stroke="${INK}" stroke-width="2"/>`,
+  soundOn:  () => speaker + line("M31 17 Q36 24 31 31 M37 12 Q46 24 37 36", INK, 3.5),
+  soundOff: () => speaker + slash,
+  talkOn:  () => form("M5 9 H43 V33 H24 L13 43 L15 33 H5 Z", "#7fd4ff", 2.5) + line("M13 18 H35 M13 25 H29", INK, 3.5),
+  talkOff: () => ICONS.talkOn() + slash,
+  trash: () => form("M11 15 H37 L34 43 Q34 45 31 45 H17 Q14 45 14 43 Z", "#b9bfd6", 2.5) + line("M19 21 V38 M24 21 V38 M29 21 V38", INK, 2) + oval(24, 13, 17, 4.5, "#d5d9ea", 2.5) + line("M19 9 Q24 3 29 9", INK, 3),
+  bell:  () => form("M6 35 Q8 12 24 12 T42 35 Z", "#ffce2e", 2.5) + circ(24, 9, 4.5, "#ffce2e", 2) + `<rect x="3" y="35" width="42" height="7" rx="3.5" fill="#8c5a36" stroke="${INK}" stroke-width="2.5"/>`,
+  play:  () => circ(24, 24, 21, "#fff", 2.5) + form("M18 13 L36 24 L18 35 Z", "#f2478f", 2),
+  flask: () => form("M18 6 H30 V18 L42 39 Q44 45 37 45 H11 Q4 45 6 39 L18 18 Z", "#e8f7ff", 2.5) + form("M13 30 Q20 26 26 31 T36 30 L42 40 Q43 44 37 44 H11 Q5 44 6 40 Z", "#8ee05a", 0) + circ(20, 36, 3, "#fff", 0) + circ(29, 39, 2, "#fff", 0) + line("M16 5 H32", INK, 4),
+  camera:() => form("M4 15 H14 L18 8 H30 L34 15 H44 V41 H4 Z", "#8c7bd6", 2.5) + circ(24, 27, 10, "#dff4ff", 2.5) + circ(24, 27, 5, "#2d6fb8", 0) + circ(21.5, 24.5, 2, "#fff", 0) + circ(38, 20, 2.5, "#ffe45c", 1.5),
+  coin:  () => circ(24, 24, 21, "#ffc61f", 2.5) + circ(24, 24, 15, "#ffd94a", 1.5) + star("#fff3a0", 24, 25, 10),
+  car:   () => form("M11 27 Q14 9 25 9 T39 27 Z", "#ff6fae", 2.5) + `<path d="M17 25 Q19 14 25 14 T33 25 Z" fill="#dff4ff"/>` + form("M3 26 H45 Q47 38 40 38 H8 Q1 38 3 26 Z", "#ff6fae", 2.5) + circ(13, 38, 6, "#2b2150", 0) + circ(35, 38, 6, "#2b2150", 0) + circ(13, 38, 2, "#fff", 0) + circ(35, 38, 2, "#fff", 0),
+  check: () => circ(24, 24, 21, "#46c96b", 2.5) + line("M13 25 L21 33 L36 16", "#fff", 6),
+  candy: () => { const d = "M18 44 V18 Q18 6 28 6 Q38 6 38 17"; return line(d, INK, 12) + line(d, "#fff", 8) + `<path d="${d}" fill="none" stroke="#e8334f" stroke-width="8" stroke-dasharray="6 7"/>`; },
+  marsh: () => form("M7 24 Q7 20 15 20 T23 24 V38 Q23 42 15 42 T7 38 Z", "#fff8f2", 2.5) + form("M25 26 Q25 22 33 22 T41 26 V39 Q41 43 33 43 T25 39 Z", "#ffe3ec", 2.5) + form("M16 9 Q16 5 24 5 T32 9 V20 Q32 24 24 24 T16 20 Z", "#fff8f2", 2.5),
+  gift:  () => form("M7 20 H41 V44 H7 Z", "#e8334f", 2.5) + form("M4 13 H44 V22 H4 Z", "#ff5c78", 2.5) + `<path d="M20 13 H28 V44 H20 Z" fill="#ffd94a" stroke="${INK}" stroke-width="2"/>` + line("M24 13 Q10 11 13 5 Q19 1 24 13 Q29 1 35 5 Q38 11 24 13", "#ffd94a", 4),
+  trophy:() => line("M12 10 Q2 10 6 20 Q9 26 16 25 M36 10 Q46 10 42 20 Q39 26 32 25", INK, 4) + form("M11 5 H37 Q38 28 24 31 Q10 28 11 5 Z", "#ffce2e", 2.5) + form("M20 30 H28 V37 H34 V44 H14 V37 H20 Z", "#d99a1c", 2.5),
+  musicOn: () => line("M18 36 V10 L38 6 V32", INK, 4.5) + oval(13, 37, 7, 5.5, "#f2478f", 2.5) + oval(33, 33, 7, 5.5, "#f2478f", 2.5),
+  musicOff: () => ICONS.musicOn() + slash,
+  star:  () => star("#ffd21f"),
+  starOff: () => star("#d9d6e8")
+};
+const icon = (name, color, cls = "ic") => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${ICONS[name](color)}</svg>`;
+const art = (cat, x) => x.color ? icon(cat, x.color) : icon(x.id);
+const stars = n => `<div class="stars" role="img" aria-label="${n} out of 3 stars">${[1,2,3].map(i => icon(i <= n ? "star" : "starOff")).join("")}</div>`;
+const coin = () => icon("coin");
+
+/* ====================================================================
+   WORLD: everything 3D. The game talks to it through the World object.
+   ==================================================================== */
+const World = (() => {
+  const T = THREE, TAU = Math.PI * 2;
+  const col = h => new T.Color(h).convertSRGBToLinear();
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); };
+  const outBounce = t => { const n = 7.5625, d = 2.75; return t < 1/d ? n*t*t : t < 2/d ? n*(t-=1.5/d)*t+.75 : t < 2.5/d ? n*(t-=2.25/d)*t+.9375 : n*(t-=2.625/d)*t+.984375; };
+  const outBack = t => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
+  // repeatable random numbers, so the town looks the same every time
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  /* ---------- renderer ---------- */
+  const stage = $("stage");
+  const renderer = new T.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = T.sRGBEncoding;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = .92;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  stage.prepend(renderer.domElement);
+  const scene = new T.Scene();
+  scene.fog = new T.Fog(col("#a878c0"), 26, 95);
+  const camera = new T.PerspectiveCamera(45, 1, .1, 120);
+
+  /* ---------- small builders ---------- */
+  const mats = {};
+  const mat = (c, o = {}) => mats[c + JSON.stringify(o)] || (mats[c + JSON.stringify(o)] = new T.MeshStandardMaterial({ color: col(c), roughness: .55, metalness: 0, ...o }));
+  const glow = (c, i = 1.4) => { const k = "glow" + c + i; return mats[k] || (mats[k] = new T.MeshStandardMaterial({ color: col(c), emissive: col(c), emissiveIntensity: i, roughness: .4 })); };
+  const add = (p, geo, m, x = 0, y = 0, z = 0) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
+  const SPH = new T.SphereGeometry(1, 28, 20), BOX = new T.BoxGeometry(1, 1, 1);
+  const ball = (p, c, x, y, z, sx, sy = sx, sz = sx, o) => { const m = add(p, SPH, typeof c === "string" ? mat(c, o) : c, x, y, z); m.scale.set(sx, sy, sz); return m; };
+  const box = (p, c, x, y, z, w, h, d, o) => { const m = add(p, BOX, typeof c === "string" ? mat(c, o) : c, x, y, z); m.scale.set(w, h, d); return m; };
+  const cyl = (p, c, x, y, z, rt, rb, h, seg = 24, o) => add(p, new T.CylinderGeometry(rt, rb, h, seg), typeof c === "string" ? mat(c, o) : c, x, y, z);
+  const rbox = (p, c, x, y, z, w, h, d, r = .08, o) => {
+    const s = new T.Shape(), a = w/2 - r, b = h/2 - r, e = Math.min(r, d/2 - .001);
+    s.moveTo(-a, -b); s.lineTo(a, -b); s.lineTo(a, b); s.lineTo(-a, b); s.closePath();
+    const g = new T.ExtrudeGeometry(s, { depth: d - 2*e, bevelEnabled: true, bevelThickness: e, bevelSize: r, bevelSegments: 4, curveSegments: 4 });
+    g.translate(0, 0, -(d - 2*e) / 2);
+    return add(p, g, typeof c === "string" ? mat(c, o) : c, x, y, z);
+  };
+  const tube = (p, c, pts, r, o, seg = 32) => add(p, new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(a => new T.Vector3(...a))), seg, r, 10), typeof c === "string" ? mat(c, o) : c);
+  // Phones are slow at many small objects, so anything that never moves on its own
+  // is melted into one mesh per material. Groups marked .live are left alone.
+  function bake(root) {
+    root.updateWorldMatrix(true, true);
+    const inv = root.matrixWorld.clone().invert(), sets = new Map(), old = [];
+    (function walk(o) {
+      if (o !== root && (o.live || !o.visible)) return;
+      if (o.isMesh && !Array.isArray(o.material)) { const k = o.material.uuid + o.castShadow; if (!sets.has(k)) sets.set(k, []); sets.get(k).push(o); old.push(o); }
+      o.children.forEach(walk);
+    })(root);
+    sets.forEach(list => {
+      const pos = [], nor = [], uv = [], colr = [], idx = [], v = new T.Vector3(), nm = new T.Matrix3(), hasCol = list[0].material.vertexColors; let base = 0;
+      list.forEach(o => {
+        const m = inv.clone().multiply(o.matrixWorld), a = o.geometry.attributes, n = a.position.count; nm.getNormalMatrix(m);
+        for (let i = 0; i < n; i++) {
+          v.fromBufferAttribute(a.position, i).applyMatrix4(m); pos.push(v.x, v.y, v.z);
+          v.fromBufferAttribute(a.normal, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
+          uv.push(a.uv ? a.uv.getX(i) : 0, a.uv ? a.uv.getY(i) : 0); if (hasCol) colr.push(a.color.getX(i), a.color.getY(i), a.color.getZ(i));
+        }
+        if (o.geometry.index) for (const i of o.geometry.index.array) idx.push(i + base); else for (let i = 0; i < n; i++) idx.push(i + base);
+        base += n;
+      });
+      const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(nor, 3)); g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+      if (hasCol) g.setAttribute("color", new T.Float32BufferAttribute(colr, 3)); g.setIndex(idx);
+      const m = new T.Mesh(g, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = true; m.renderOrder = list[0].renderOrder; m.baked = true; root.add(m);
+    });
+    old.forEach(o => o.parent && !o.children.length && o.parent.remove(o));
+    return root;
+  }
+  const canvasTex = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t; };
+  const stripes = (a, b, nx, ny) => { const t = canvasTex(64, 64, g => { g.fillStyle = a; g.fillRect(0,0,64,64); g.fillStyle = b; g.beginPath(); g.moveTo(0,64); g.lineTo(32,64); g.lineTo(64,32); g.lineTo(64,0); g.closePath(); g.fill(); g.beginPath(); g.moveTo(0,32); g.lineTo(32,0); g.lineTo(0,0); g.closePath(); g.fill(); }); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(nx, ny); return new T.MeshStandardMaterial({ map: t, roughness: .25 }); };
+
+  /* ---------- light ---------- */
+  scene.add(new T.HemisphereLight(col("#cfdcff"), col("#b98aa8"), .42));
+  const key = new T.DirectionalLight(col("#ffdcb0"), 1.55);
+  key.position.set(-5, 9, 7); key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0006; key.shadow.normalBias = .03;
+  Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -6, near: 1, far: 26 });
+  scene.add(key);
+  const warm = new T.PointLight(col("#ffb45e"), .9, 9); warm.position.set(1.8, 2.6, 2.4); scene.add(warm);
+
+  // soft reflections for glass, chrome and paint
+  (() => {
+    const s = new T.Scene(), basic = (c, i) => new T.MeshBasicMaterial({ color: col(c).multiplyScalar(i), side: T.DoubleSide });
+    s.add(new T.Mesh(new T.SphereGeometry(20, 16, 12), basic("#5a62b0", .5)));
+    [[-6,8,4,5,3,"#ffffff",4],[7,6,5,2,5,"#ffe0b0",3],[0,4,-9,12,2,"#ffb7d5",1.1],[0,-8,0,14,14,"#dfe8ff",.3]].forEach(([x,y,z,w,h,c,i]) => {
+      const m = new T.Mesh(new T.PlaneGeometry(w, h), basic(c, i)); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
+    });
+    const p = new T.PMREMGenerator(renderer);
+    scene.environment = p.fromScene(s, .04).texture; p.dispose();
+  })();
+
+  /* ---------- sky, mountains, town ---------- */
+  const GROUND = -.75;
+  const sky = new T.Mesh(new T.SphereGeometry(90, 32, 20), new T.MeshBasicMaterial({ side: T.BackSide, fog: false, toneMapped: false, map: canvasTex(1024, 512, (g, w, h) => {
+    const s = g.createLinearGradient(0, 0, 0, h * .53);
+    [[0,"#141c52"],[.45,"#3a3f98"],[.7,"#8a5cb8"],[.88,"#f08fb4"],[1,"#ffd0a0"]].forEach(([o, c]) => s.addColorStop(o, c));
+    g.fillStyle = s; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i++) { const y = rnd() * h * .4; g.fillStyle = `rgba(255,255,255,${(.9 - y / h * 1.9) * rnd()})`; g.fillRect(rnd() * w, y, 1 + rnd() * 1.4, 1 + rnd() * 1.4); }
+  }) }));
+  scene.add(sky);
+  const land = new T.Group(); scene.add(land);
+  const ground = add(land, new T.CircleGeometry(80, 48), mat("#e9effc", { roughness: .95 }), 0, GROUND, 0); ground.rotation.x = -Math.PI / 2; ground.castShadow = false;
+
+  function mountain(x, z, r, h) {
+    const g = new T.ConeGeometry(r, h, 13, 9), p = g.attributes.position, c = [];
+    const o = rnd() * 9;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i) / h + .5, a = Math.atan2(p.getZ(i), p.getX(i));
+      const k = 1 + (Math.sin(a * 3 + o) * .16 + Math.sin(a * 7 + y * 9 + o) * .12) * (1 - y * .7);
+      p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); if (y < .97 && y > .03) p.setY(i, p.getY(i) + Math.sin(a * 5 + o * 3 + y * 14) * h * .025);
+    }
+    const f = g.toNonIndexed(), q = f.attributes.position, snow = col("#f6f8ff"), rock = col("#6f6aa8"), low = col("#8d86bf");
+    for (let i = 0; i < q.count; i += 3) {
+      const y = (q.getY(i) + q.getY(i+1) + q.getY(i+2)) / 3 / h + .5, n = Math.sin(i * 12.9) * .09;
+      const k = y + n > .5 ? snow : y + n > .27 ? rock : low;
+      for (let j = 0; j < 3; j++) c.push(k.r, k.g, k.b);
+    }
+    f.setAttribute("color", new T.Float32BufferAttribute(c, 3)); f.computeVertexNormals();
+    const m = new T.Mesh(f, new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .95 }));
+    m.position.set(x, GROUND + h/2 - .4, z); land.add(m);
+  }
+  // the Wasatch range, all the way around the valley
+  for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, R = 40 + rnd() * 8; mountain(Math.sin(a) * R, Math.cos(a) * R, 7 + rnd() * 5, 8 + rnd() * 8); }
+  mountain(-9, -37, 13, 17); mountain(3, -39, 12, 15); mountain(-2, 38, 14, 17);
+
+  function pine(p, x, z, s = 1) {
+    const g = new T.Group(); g.position.set(x, GROUND, z); g.scale.setScalar(s); p.add(g);
+    cyl(g, "#6b4226", 0, .2, 0, .09, .12, .4, 8);
+    [[.62,.75,.75],[1.1,.6,.68],[1.55,.42,.6]].forEach(([y, r, h]) => { cyl(g, "#2c7a55", 0, y, 0, 0, r, h, 10, { flatShading: true }); cyl(g, "#ffffff", 0, y + h * .23, 0, 0, r * .56, h * .56, 10, { flatShading: true }); });
+    return g;
+  }
+  function house(p, x, z, c, turn = 0) {
+    const g = new T.Group(); g.position.set(x, GROUND, z); g.rotation.y = turn; p.add(g);
+    box(g, c, 0, .55, 0, 1.7, 1.1, 1.3);
+    const s = new T.Shape(); s.moveTo(-1.08, 0); s.lineTo(0, .85); s.lineTo(1.08, 0); s.closePath();
+    const r = new T.ExtrudeGeometry(s, { depth: 1.5, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 2 }); r.translate(0, 0, -.75);
+    add(g, r, mat("#ffffff", { roughness: .9 }), 0, 1.1, 0);
+    [-.45, .45].forEach(k => { box(g, glow("#ffd47a", 1.1), k, .6, .66, .36, .4, .04); box(g, glow("#ffd47a", 1.1), k, .6, -.66, .36, .4, .04); });
+    box(g, "#8c4a35", .55, 1.75, 0, .22, .6, .22);
+  }
+  const town = new T.Group(), behind = new T.Group(); land.add(town, behind); behind.visible = false;
+  [[-6.5,-8,"#d9595b",.2],[-3.2,-10.5,"#4f8fc9",-.1],[2.6,-9.5,"#e8a13c",-.2],[6.2,-8,"#5fae7a",-.35],[-10,-12,"#a26ac0",.3],[9.8,-12,"#d9595b",-.3],[0,-14,"#e6e0d2",0]].forEach(a => house(town, ...a));
+  [[-4.9,-6.6,1.1],[-8.4,-9,1.5],[.6,-11.8,1.5],[4.6,-7.4,1.2],[8.3,-9.5,1.6],[-1.3,-9,1],[-12,-10,1.8],[12,-9,1.8],[4,-13,1.7],[-6,-14,1.8]].forEach(a => pine(town, ...a));
+  [[-7,10,"#4f8fc9",3],[-3,13,"#e8a13c",3.2],[7,11,"#d9595b",3.4],[3,14,"#5fae7a",3]].forEach(a => house(behind, ...a));
+  [[-5,8.5,1.5],[-9,7,1.8],[5,8,1.6],[9,8,1.9],[1,10,1.7],[-1,16,2],[-4.6,5,1.3],[5,4.6,1.2]].forEach(a => pine(behind, ...a));
+
+  const ROAD = -2.5;
+  const road = box(land, "#5b5877", 0, GROUND, ROAD, 60, .06, 2.7, { roughness: .8 }); road.castShadow = false;
+  for (let i = -9; i < 10; i++) box(land, "#ffe08a", i * 1.7, GROUND + .035, ROAD, .8, .01, .09).castShadow = false;
+  for (let i = -16; i < 17; i++) [[-4.15],[-.95]].forEach(([z]) => ball(land, "#ffffff", i * .95 + rnd() * .3, GROUND, z + rnd() * .14, .62, .16 + rnd() * .12, .3, { roughness: .95 }));
+
+  town.live = behind.live = true; bake(land); bake(town); behind.visible = true; bake(behind); behind.visible = false;
+
+  /* ---------- snow ---------- */
+  const softDot = canvasTex(32, 32, g => { const r = g.createRadialGradient(16,16,0,16,16,16); r.addColorStop(0, "#fff"); r.addColorStop(.4, "rgba(255,255,255,.8)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0,0,32,32); });
+  const FL = 520, flakes = new T.BufferGeometry(), fp = new Float32Array(FL * 3);
+  for (let i = 0; i < FL; i++) { fp[i*3] = (rnd() - .5) * 24; fp[i*3+1] = rnd() * 10 - .7; fp[i*3+2] = -1.1 - rnd() * 13; }
+  flakes.setAttribute("position", new T.BufferAttribute(fp, 3));
+  const snowfall = new T.Points(flakes, new T.PointsMaterial({ map: softDot, size: .13, transparent: true, depthWrite: false, opacity: .95 }));
+  snowfall.frustumCulled = false; scene.add(snowfall);
+
+  /* ---------- twinkle lights ---------- */
+  const BULBS = ["#ff4d5e","#ffd23f","#4ade80","#4db8ff","#ff7ad1"];
+  const bulbMats = BULBS.map(c => new T.MeshStandardMaterial({ color: col(c), emissive: col(c), emissiveIntensity: 1.2, roughness: .3 }));
+  const haloMats = BULBS.map(c => new T.SpriteMaterial({ map: softDot, color: col(c), transparent: true, opacity: .4, blending: T.AdditiveBlending, depthWrite: false }));
+  function lights(p, a, b, n, sag) {
+    const at = t => [lerp(a[0], b[0], t), lerp(a[1], b[1], t) - Math.sin(t * Math.PI) * sag, lerp(a[2], b[2], t)];
+    tube(p, "#1f5c3d", [0,.25,.5,.75,1].map(at), .018);
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = at((i + .5) / n), b = ball(p, bulbMats[i % 5], x, y - .07, z, .05, .07, .05); b.castShadow = false;
+      const h = new T.Sprite(haloMats[i % 5]); h.position.set(x, y - .07, z); h.scale.setScalar(.4); p.add(h);
+    }
+  }
+
+  /* ---------- the counter you work at ---------- */
+  const inside = new T.Group(); scene.add(inside);
+  const wood = canvasTex(512, 256, (g, w, h) => {
+    g.fillStyle = "#c98a52"; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) { g.fillStyle = ["#c58347","#d0935b","#bd7c43","#cc8d55"][i]; g.fillRect(0, i * 64, w, 62); g.fillStyle = "#8f5729"; g.fillRect(0, i * 64 + 62, w, 2); }
+    for (let i = 0; i < 90; i++) { g.strokeStyle = `rgba(110,60,20,${.08 + rnd() * .14})`; const y = rnd() * h; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w*.3, y + rnd()*8 - 4, w*.6, y + rnd()*8 - 4, w, y); g.stroke(); }
+  });
+  const counter = rbox(inside, new T.MeshStandardMaterial({ map: wood, roughness: .35 }), 0, -.12, .45, 9, .24, 2.3, .06);
+  // box UVs on an extrusion are in world units, so scale the wood to fit
+  wood.wrapS = wood.wrapT = T.RepeatWrapping; wood.repeat.set(.25, .5);
+  rbox(inside, "#b3273d", 0, -3.3, 1.25, 9, 6.2, .3, .05);
+  for (let i = -8; i < 9; i++) box(inside, i % 2 ? "#b3273d" : "#fff3ea", i * .5, -3.3, 1.42, .5, 6.2, .04);
+  box(inside, "#7a4630", 0, GROUND + .03, 4, 12, .06, 5.2);
+  const garland = new T.Group(); inside.add(garland);
+  for (let i = -30; i < 31; i++) { const x = i * .13, y = -.3 - Math.abs(Math.sin(x * 1.75)) * -.16 - .14; for (let j = 0; j < 2; j++) { const c = cyl(garland, j ? "#2f8a5b" : "#1f6b45", x + rnd()*.05, y + rnd()*.08 - .04, 1.62 + rnd()*.05, 0, .09, .22, 5, { flatShading: true }); c.rotation.set(rnd()*3, rnd()*3, rnd()*3); } if (i % 4 === 0) ball(garland, bulbMats[Math.abs(i / 4) % 5], x, y - .02, 1.74, .05); }
+  // window posts are moved to the edges of the view in resize()
+  const posts = [-1, 1].map(() => { const g = new T.Group(); inside.add(g); const m = cyl(g, stripes("#ffffff", "#e0304a", 2, 9), 0, 2.2, -.55, .12, .12, 5); ball(g, "#ffffff", 0, .02, -.55, .24, .14, .24); return g; });
+  const topLights = new T.Group(); inside.add(topLights); lights(topLights, [-2.6, 3.2, -.5], [0, 3.2, -.5], 11, .28); lights(topLights, [0, 3.2, -.5], [2.6, 3.2, -.5], 11, .28);
+
+  posts.forEach(p => p.live = true); topLights.live = true; bake(inside); posts.forEach(bake); bake(topLights);
+
+  /* ---------- characters ---------- */
+  const smile = (p, y, z, r = .11, c = "#2b1a24") => { const m = add(p, new T.TorusGeometry(r, .018, 8, 18, Math.PI), mat(c), 0, y, z); m.rotation.z = Math.PI; m.rotation.x = .25; };
+  const eyes = (p, x = .18, y = .1, z = .43, r = .065) => [-1, 1].forEach(k => { ball(p, "#1b1226", k*x, y, z, r, r*1.2, r*.6, { roughness: .15 }); ball(p, glow("#ffffff", .8), k*x - r*.3, y + r*.5, z + r*.5, r*.32).castShadow = false; });
+  const blush = (p, x = .3, y = -.08, z = .37) => [-1, 1].forEach(k => ball(p, "#ff8fa8", k*x, y, z, .075, .05, .03).castShadow = false);
+  const two = f => { f(-1); f(1); };
+  function santaHat(p, y = .33, c = "#dd2338") {
+    const h = new T.Group(); h.position.set(0, y, -.03); h.rotation.z = -.14; p.add(h);
+    const g = new T.ConeGeometry(.43, .8, 26, 10), q = g.attributes.position;
+    for (let i = 0; i < q.count; i++) { const t = q.getY(i) / .8 + .5; q.setX(i, q.getX(i) + t*t*t * .38); q.setY(i, q.getY(i) - t*t*t * .16); }
+    g.computeVertexNormals(); add(h, g, mat(c, { roughness: .8 }), 0, .4, 0);
+    const b = add(h, new T.TorusGeometry(.4, .1, 12, 30), mat("#ffffff", { roughness: 1 }), 0, .03, 0); b.rotation.x = Math.PI / 2;
+    ball(h, "#ffffff", .4, .64, 0, .13, .13, .13, { roughness: 1 });
+  }
+  const HEADS = {
+    bear: p => { ball(p,"#a8672f",0,0,0,.5); two(k => { ball(p,"#a8672f",k*.36,.38,0,.17,.17,.1); ball(p,"#ecc090",k*.36,.38,.07,.1,.1,.05); }); ball(p,"#f0cfa0",0,-.13,.38,.22,.17,.17); ball(p,"#38201a",0,-.05,.55,.075,.055,.05,{roughness:.2}); smile(p,-.15,.54,.07); eyes(p); blush(p); },
+    bunny: p => { ball(p,"#f7f3ff",0,0,0,.48); two(k => { const e = ball(p,"#f7f3ff",k*.17,.68,-.02,.11,.36,.07); e.rotation.z = -k*.14; const i = ball(p,"#ffabc6",k*.17,.68,.04,.06,.27,.04); i.rotation.z = -k*.14; }); two(k => ball(p,"#ffffff",k*.08,-.14,.43,.11,.09,.08)); ball(p,"#ff6f9c",0,-.05,.49,.05,.04,.04); box(p,"#ffffff",0,-.25,.45,.09,.1,.03); eyes(p); blush(p); },
+    fox: p => { ball(p,"#f07a26",0,0,0,.5,.46,.47); two(k => { const e = cyl(p,"#f07a26",k*.31,.46,0,0,.19,.4,4); e.rotation.set(0,Math.PI/4,-k*.2); const i = cyl(p,"#3a2018",k*.3,.44,.07,0,.1,.26,4); i.rotation.set(0,Math.PI/4,-k*.2); ball(p,"#fff3e4",k*.2,-.14,.32,.2,.17,.17); }); const n = cyl(p,"#fff3e4",0,-.12,.5,.05,.16,.28); n.rotation.x = Math.PI/2; ball(p,"#241418",0,-.1,.65,.06,.05,.05,{roughness:.2}); eyes(p,.18,.1,.42); },
+    frog: p => { ball(p,"#5cc13f",0,-.03,0,.52,.43,.47); two(k => { ball(p,"#6dd44d",k*.25,.36,.12,.18); ball(p,"#ffffff",k*.25,.38,.22,.125); ball(p,"#1b1226",k*.25,.39,.32,.065,.075,.04,{roughness:.15}); }); ball(p,"#d8f3a2",0,-.2,.2,.38,.2,.28); smile(p,-.02,.48,.22); blush(p,.36,-.04,.32); },
+    panda: p => { ball(p,"#fbfaff",0,0,0,.5); two(k => { ball(p,"#2b2838",k*.36,.38,0,.17,.17,.1); const e = ball(p,"#2b2838",k*.18,.07,.4,.12,.15,.08); e.rotation.z = k*.4; ball(p,"#ffffff",k*.17,.09,.47,.055); ball(p,"#1b1226",k*.165,.09,.515,.032); }); ball(p,"#ffffff",0,-.15,.38,.18,.14,.14); ball(p,"#2b2838",0,-.08,.52,.065,.045,.04,{roughness:.2}); smile(p,-.15,.5,.07); blush(p); },
+    dino: p => { ball(p,"#35b98c",0,.05,0,.46); ball(p,"#4bd3a1",0,-.13,.26,.38,.24,.36); for (let i = 0; i < 5; i++) { const a = -.5 + i*.45, c = cyl(p,"#ffab2e",0,.05 + Math.cos(a)*.5,-Math.sin(a)*.5,0,.11,.24,4); c.rotation.x = -a; } two(k => { ball(p,"#ffffff",k*.2,.3,.3,.13); ball(p,"#1b1226",k*.2,.31,.41,.065,.075,.04,{roughness:.15}); ball(p,"#1f7a5b",k*.09,-.02,.6,.03); const t = cyl(p,"#ffffff",k*.2,-.27,.5,.04,0,.1,8); }); smile(p,-.12,.6,.18); },
+    cow: p => { ball(p,"#fbfaff",0,0,0,.48); ball(p,"#4b3a38",-.2,.2,.24,.23,.24,.21); two(k => { const e = ball(p,k<0?"#4b3a38":"#fbfaff",k*.55,.14,-.02,.19,.1,.07); e.rotation.z = k*.25; const h = cyl(p,"#ffe0a6",k*.22,.52,0,.02,.075,.26,12); h.rotation.z = -k*.25; }); ball(p,"#ffb0bd",0,-.2,.32,.31,.2,.22); two(k => ball(p,"#a8566b",k*.11,-.15,.52,.035,.05,.03)); smile(p,-.25,.52,.08); eyes(p,.18,.12,.42); },
+    unicorn: p => { ball(p,"#fdf7ff",0,0,0,.48); ball(p,"#ffd6e8",0,-.2,.32,.26,.18,.2); const h = cyl(p,stripes("#ffd23f","#fff0b0",1,3),0,.66,.14,0,.09,.46,16); h.rotation.x = .2; ["#ff7ac0","#b28cff","#58c8ff","#7ee08a","#ffd23f"].forEach((c,i) => { ball(p,c,-.1+i*.05,.46-i*.04,-.06-i*.1,.2-i*.01); ball(p,c,-.36-i*.02,.32-i*.17,-.05,.15); }); two(k => { const e = cyl(p,"#fdf7ff",k*.3,.48,.02,0,.1,.26,4); e.rotation.z = -k*.3; ball(p,"#c97aa0",k*.09,-.17,.51,.025); }); smile(p,-.24,.5,.08); eyes(p,.18,.08,.43); blush(p); },
+    dog: p => { ball(p,"#e6b06a",0,0,0,.48); two(k => { const e = ball(p,"#8a552c",k*.48,-.02,0,.13,.33,.17); e.rotation.z = k*.22; }); ball(p,"#a96f3a",.19,.12,.33,.16,.17,.13); ball(p,"#fbe5c2",0,-.16,.37,.23,.17,.17); ball(p,"#2b1a1a",0,-.06,.55,.09,.065,.055,{roughness:.2}); ball(p,"#ff6f8d",0,-.31,.46,.075,.11,.04); smile(p,-.17,.53,.09); eyes(p,.19,.12,.42); },
+    cowboy: p => { ball(p,"#e9b489",0,0,0,.44); eyes(p,.16,.06,.39); smile(p,-.13,.4,.12); ball(p,"#dc9d72",0,-.03,.45,.06); blush(p,.26,-.08,.34); const b = cyl(p,"#a4662f",0,.27,0,.78,.78,.06,36); two(k => { const s = ball(p,"#a4662f",k*.7,.34,0,.12,.1,.4); s.rotation.z = k*.5; }); cyl(p,"#b9763a",0,.48,0,.3,.4,.42); ball(p,"#b9763a",0,.68,0,.3,.09,.3); cyl(p,"#4f2d14",0,.33,0,.41,.42,.09); },
+    santa: p => { ball(p,"#f3bf9a",0,0,0,.44); eyes(p,.16,.1,.38,.055); for (let i = 0; i < 9; i++) { const a = -1.25 + i*.31; ball(p,"#ffffff",Math.sin(a)*.38,-.14-Math.cos(a)*.22,.24,.17,.19,.15,{roughness:1}); } ball(p,"#ffffff",0,-.42,.28,.2,.22,.16,{roughness:1}); two(k => { const m = ball(p,"#ffffff",k*.12,-.08,.45,.14,.07,.07,{roughness:1}); m.rotation.z = -k*.3; const b = ball(p,"#ffffff",k*.16,.23,.38,.08,.035,.04,{roughness:1}); b.rotation.z = -k*.2; }); ball(p,"#ee8b78",0,.01,.47,.075); blush(p,.27,0,.35); santaHat(p,.28); },
+    elf: p => { ball(p,"#f3c39c",0,0,0,.43); two(k => { const e = cyl(p,"#f3c39c",k*.52,.03,0,0,.12,.36,12); e.rotation.z = -k*1.35; }); eyes(p,.16,.05,.38); smile(p,-.13,.39,.13); ball(p,"#e89f7c",0,-.04,.45,.055); blush(p,.26,-.1,.33); santaHat(p,.24,"#249a58"); },
+    snowman: p => { ball(p,"#ffffff",0,0,0,.48,.48,.48,{roughness:.9}); eyes(p,.17,.12,.42,.06); const n = cyl(p,"#ff8a2a",0,-.02,.62,0,.075,.36,14); n.rotation.x = Math.PI/2; for (let i = -2; i < 3; i++) ball(p,"#1b1226",i*.09,-.2+i*i*.022,.44-i*i*.012,.03); cyl(p,"#2d2a44",0,.4,0,.48,.48,.05,30); cyl(p,"#2d2a44",0,.64,0,.31,.33,.46); cyl(p,"#e0304a",0,.48,0,.34,.34,.1); blush(p,.3,-.06,.37); },
+    reindeer: p => { ball(p,"#a86d3e",0,.02,0,.45,.47,.45); ball(p,"#d9ab7a",0,-.17,.33,.25,.19,.21); ball(p,glow("#ff2f3f",1.5),0,-.08,.56,.1); two(k => { const e = ball(p,"#a86d3e",k*.47,.17,-.02,.16,.08,.06); e.rotation.z = k*.35; tube(p,"#6e4526",[[k*.16,.4,0],[k*.24,.6,0],[k*.4,.74,0],[k*.42,.94,0]],.035); tube(p,"#6e4526",[[k*.3,.67,0],[k*.24,.8,0],[k*.2,.9,0]],.03); }); eyes(p,.17,.13,.41); smile(p,-.22,.51,.08); },
+    ginger: p => { ball(p,"#b8763c",0,0,0,.5,.48,.28,{roughness:.8}); two(k => { ball(p,"#ffffff",k*.18,.1,.25,.075,.085,.04); ball(p,"#1b1226",k*.18,.1,.285,.04); tube(p,"#ffffff",[[k*.4,.26,.12],[k*.3,.36,.13],[k*.2,.36,.17],[k*.08,.42,.13]],.022); ball(p,"#ff6f8d",k*.3,-.08,.22,.06); }); smile(p,-.08,.27,.16,"#ffffff"); ball(p,"#e0304a",0,0,.28,.045); }
+  };
+  const texLoader = new T.TextureLoader();
+  // a real person's picture sits in a fuzzy winter hood
+  function photoHead(p, src) {
+    const g = new T.SphereGeometry(.47, 36, 18, 0, TAU, 0, Math.PI / 2); g.rotateX(Math.PI / 2);
+    const q = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < q.count; i++) uv.setXY(i, q.getX(i) / .94 + .5, q.getY(i) / .94 + .5);
+    const t = texLoader.load(src); t.encoding = T.sRGBEncoding;
+    const f = add(p, g, new T.MeshStandardMaterial({ map: t, roughness: .8, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .22 }), 0, 0, .06); f.scale.z = .42;
+    ball(p, "#c9243c", 0, .02, -.2, .55, .56, .36, { roughness: .9 });
+    for (let i = 0; i < 22; i++) { const a = i / 22 * TAU; ball(p, "#fff8f0", Math.cos(a) * .49, Math.sin(a) * .49, .12, .095, .095, .09, { roughness: 1 }); }
+  }
+  const HATLESS = ["santa","elf","snowman","cowboy","reindeer","unicorn","bunny","dino"];
+  function person(c) {
+    const g = new T.Group(), head = new T.Group(); g.add(head); g.head = head;
+    if (c.photo) { photoHead(head, c.photo); santaHat(head, .42); }
+    else { (HEADS[c.face] || HEADS.bear)(head); if (!HATLESS.includes(c.face)) santaHat(head, .36, c.face === "frog" ? "#e0304a" : undefined); }
+    const coat = c.face === "santa" ? "#dd2338" : c.face === "elf" ? "#249a58" : c.face === "snowman" ? "#ffffff" : c.face === "ginger" ? "#b8763c" : c.coat || "#3f6fc9";
+    bake(head);
+    ball(g, coat, 0, -.85, 0, .46, .5, .36, { roughness: .85 });
+    const s = add(g, new T.TorusGeometry(.27, .1, 10, 24), mat(c.scarf || "#ffd23f", { roughness: .95 }), 0, -.45, .02); s.rotation.x = Math.PI / 2;
+    return g;
+  }
+
+  /* portraits for the menus: the same 3D heads, photographed once each */
+  let snap; const shots = {};
+  function portrait(kind) {
+    if (shots[kind]) return shots[kind];
+    if (!snap) {
+      const r = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(192, 192, false); r.outputEncoding = T.sRGBEncoding;
+      const s = new T.Scene(), c = new T.PerspectiveCamera(24, 1, .1, 20); c.position.set(0, .25, 4.7); c.lookAt(0, .2, 0);
+      s.add(new T.HemisphereLight(0xffffff, 0xd9b0c0, .8)); const d = new T.DirectionalLight(0xffffff, .85); d.position.set(-2, 3, 4); s.add(d);
+      snap = { r, s, c };
+    }
+    const g = new T.Group(); HEADS[kind](g); if (!HATLESS.includes(kind)) santaHat(g, .36); g.rotation.y = -.15;
+    snap.s.add(g); snap.r.render(snap.s, snap.c); snap.s.remove(g);
+    return shots[kind] = snap.r.domElement.toDataURL("image/png");
+  }
+
+  /* ---------- car ---------- */
+  const CAR_X = -.85, car = new T.Group(); car.position.set(16, GROUND + .05, ROAD); scene.add(car);
+  let driver = null, wheels = [], carMode = "gone", carT = 0, mood = "idle", moodT = 0;
+  function buildCar(c) {
+    car.traverse(o => { if (o.baked) o.geometry.dispose(); }); while (car.children.length) car.remove(car.children[0]);
+    wheels = [];
+    const paint = new T.MeshStandardMaterial({ color: col(c.car || "#e8523f"), roughness: .22, metalness: .15 });
+    const s = new T.Shape(); s.moveTo(-1.85, .3); s.bezierCurveTo(-2.1, .45, -2.05, .8, -1.75, .84); s.bezierCurveTo(-1.4, .92, -1.15, .92, -.95, 1); s.lineTo(1.2, 1); s.bezierCurveTo(1.7, 1, 2, .9, 1.95, .6); s.bezierCurveTo(1.95, .4, 1.9, .3, 1.75, .3); s.closePath();
+    const g = new T.ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: true, bevelThickness: .16, bevelSize: .1, bevelSegments: 6, curveSegments: 14 }); g.translate(0, 0, -.6);
+    add(car, g, paint);
+    rbox(car, "#5a3a33", -.25, 1.08, 0, 1.35, .1, 1.1, .05);                 // cabin
+    rbox(car, "#fff0df", .22, 1.35, -.02, .26, .75, 1.05, .1);              // seat
+    const w = rbox(car, new T.MeshStandardMaterial({ color: col("#cfeaff"), transparent: true, opacity: .35, roughness: .05 }), -1.02, 1.42, 0, .06, .72, 1.15, .04); w.rotation.z = -.35; w.castShadow = false;
+    const f = add(car, new T.TorusGeometry(.17, .03, 8, 20), mat("#3a3450"), -.86, 1.3, .15); f.rotation.y = Math.PI / 2 - .3;
+    box(car, "#f4f4ff", 0, .42, .74, 3.3, .07, .05, { metalness: .8, roughness: .2 });
+    two(k => { [-1.15, 1.2].forEach(x => {
+      const a = new T.Group(); a.position.set(x, .36, k * .7); car.add(a); wheels.push(a);
+      const t = cyl(a, "#25203a", 0, 0, 0, .37, .37, .24, 28, { roughness: .85 }); t.rotation.x = Math.PI / 2;
+      const h = cyl(a, "#e9ecf6", 0, 0, k * .1, .21, .21, .08, 20, { metalness: .7, roughness: .25 }); h.rotation.x = Math.PI / 2;
+      for (let i = 0; i < 3; i++) { const b = box(a, "#b3273d", 0, 0, k * .15, .34, .05, .02); b.rotation.z = i * Math.PI / 3; }
+    }); ball(car, glow("#fff1b0", 1.3), -1.95, .62, k * .42, .08, .13, .13); ball(car, glow("#ff3b3b", .8), 2.02, .66, k * .45, .05, .1, .13); });
+    // wreath on the door and presents in the back
+    const wr = add(car, new T.TorusGeometry(.17, .06, 8, 18), mat("#2f8a5b", { flatShading: true, roughness: .9 }), .3, .7, .8);
+    for (let i = 0; i < 5; i++) ball(car, bulbMats[i], .3 + Math.sin(i*1.26)*.17, .7 + Math.cos(i*1.26)*.17, .86, .03);
+    [[.75,1.22,-.2,.45,"#4db8ff","#ffffff"],[1.2,1.18,.15,.38,"#ffd23f","#e0304a"],[.85,1.6,-.15,.3,"#e0304a","#ffd23f"]].forEach(([x,y,z,k,a,b]) => { rbox(car, a, x, y, z, k, k, k, .03); box(car, b, x, y, z, k + .02, k + .02, .07); box(car, b, x, y, z, .07, k + .02, k + .02); });
+    wheels.forEach(w => { w.live = true; bake(w); }); bake(car);
+    driver = person(c); driver.position.set(-.42, 1.98, .12); driver.rotation.y = .16; car.add(driver);
+  }
+
+  /* ---------- cup and drink ---------- */
+  const CUP_AT = new T.Vector3(.28, 0, .55);
+  const cup = new T.Group(); cup.position.copy(CUP_AT); scene.add(cup);
+  const DIM = { small: { rb: .3, rt: .43, H: 1.08 }, big: { rb: .36, rt: .54, H: 1.46 } };
+  let dim = DIM.small, cupMesh = new T.Group(), iceG = new T.Group(), topG = new T.Group(), floatG = new T.Group(), lidG = new T.Group();
+  cup.add(cupMesh, iceG, topG, floatG, lidG);
+  const glass = new T.MeshStandardMaterial({ color: col("#e3f3ff"), transparent: true, opacity: .26, roughness: .04, side: T.DoubleSide, depthWrite: false, envMapIntensity: 1.8 });
+  const rAt = y => dim.rb + (dim.rt - dim.rb) * clamp(y / dim.H) - .025;
+  function buildCup() {
+    while (cupMesh.children.length) { const c = cupMesh.children[0]; c.geometry && c.geometry.dispose(); cupMesh.remove(c); }
+    const { rb, rt, H } = dim, V = (x, y) => new T.Vector2(x, y);
+    const m = add(cupMesh, new T.LatheGeometry([V(.001, .02), V(rb - .02, .02), V(rb, .05), V(rt, H)], 48), glass); m.renderOrder = 4; m.castShadow = false;
+    const rim = add(cupMesh, new T.TorusGeometry(rt, .022, 10, 56), mat("#ffffff", { roughness: .2 }), 0, H, 0); rim.rotation.x = Math.PI / 2;
+    const base = add(cupMesh, new T.TorusGeometry(rb - .01, .02, 8, 40), mat("#ffffff", { roughness: .2 }), 0, .03, 0); base.rotation.x = Math.PI / 2;
+    // invisible blocker so the cup drops a proper shadow
+    const sh = cyl(cupMesh, new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), 0, H/2, 0, rt*.95, rb, H); sh.receiveShadow = false;
+    buildZone();
+  }
+  // glowing band that shows how full to pour
+  let zone = null, zoneMesh = null;
+  const zoneMat = new T.MeshBasicMaterial({ color: col("#4dffa0"), transparent: true, opacity: .45, side: T.DoubleSide, depthWrite: false, toneMapped: false });
+  function buildZone() {
+    if (zoneMesh) { cup.remove(zoneMesh); zoneMesh.geometry.dispose(); zoneMesh = null; }
+    if (!zone) return;
+    const y0 = zone[0] * dim.H, y1 = zone[1] * dim.H;
+    zoneMesh = new T.Mesh(new T.CylinderGeometry(rAt(y1) + .04, rAt(y0) + .04, y1 - y0, 48, 1, true), zoneMat); zoneMesh.position.y = (y0 + y1) / 2; zoneMesh.renderOrder = 6; cup.add(zoneMesh);
+  }
+
+  // liquid: a unit cylinder whose rings are reshaped and recoloured every frame
+  const liqGeo = new T.CylinderGeometry(1, 1, 1, 44, 22), LN = liqGeo.attributes.position.count, L = [];
+  for (let i = 0; i < LN; i++) { const p = liqGeo.attributes.position, x = p.getX(i), z = p.getZ(i); L.push([p.getY(i) + .5, Math.atan2(z, x), Math.hypot(x, z)]); }
+  const cur = new Float32Array(LN * 3), tgt = new Float32Array(LN * 3);
+  liqGeo.setAttribute("color", new T.BufferAttribute(cur, 3));
+  const liquid = new T.Mesh(liqGeo, new T.MeshStandardMaterial({ vertexColors: true, roughness: .12, transparent: true, opacity: .9, envMapIntensity: .7, emissive: 0xffffff, emissiveIntensity: .02 }));
+  liquid.renderOrder = 1; liquid.visible = false; liquid.frustumCulled = false; cup.add(liquid);
+  let level = 0, want = 0, drinkNow = null, recipe = "";
+  const hex = (cat, id) => MENU[cat].find(x => x.id === id).color;
+  function recolor(d, snapTo) {
+    const soda = col(d.soda ? hex("soda", d.soda) : "#dff1ff"), syr = d.syrup.map(id => col(hex("syrup", id))), cr = d.cream && col(hex("cream", d.cream)), c = new T.Color();
+    for (let i = 0; i < LN; i++) {
+      const [t, a] = L[i], wob = .05 * Math.sin(a * 3 + 1) + .035 * Math.sin(a * 5 + 2);
+      c.copy(soda);
+      if (syr.length) {
+        const k = clamp((t + wob) / (.3 + .14 * syr.length)) * syr.length - .5, n = clamp(Math.floor(k), 0, syr.length - 1), m = clamp(n + 1, 0, syr.length - 1);
+        c.lerp(syr[n].clone().lerp(syr[m], smooth(.3, .7, k - n)), d.soda ? .9 * (1 - smooth(.08 + .07 * syr.length, .42 + .13 * syr.length, t + wob)) + .06 : 1);
+      }
+      if (cr) c.lerp(cr, d.soda || syr.length ? .92 * smooth(.62, .86, t + wob * 1.7) : 1);
+      c.toArray(tgt, i * 3);
+    }
+    if (snapTo) cur.set(tgt);
+  }
+  function shapeLiquid(dt) {
+    const h = level * dim.H;
+    liquid.visible = h > .012;
+    if (!liquid.visible) return;
+    const p = liqGeo.attributes.position, k = 1 - Math.exp(-5 * dt);
+    for (let i = 0; i < LN; i++) {
+      const [t, a, r] = L[i], y = .045 + t * h, q = rAt(y) * r, wave = t > .99 ? Math.sin(clock * 5 + a * 2) * slosh * r : 0;
+      p.setXYZ(i, Math.cos(a) * q, y + wave, Math.sin(a) * q);
+    }
+    for (let i = 0; i < cur.length; i++) cur[i] += (tgt[i] - cur[i]) * k;
+    p.needsUpdate = liqGeo.attributes.color.needsUpdate = true; 
+  }
+
+  // pebble ice
+  const iceMat = new T.MeshStandardMaterial({ color: col("#f1fbff"), transparent: true, opacity: .72, roughness: .12, envMapIntensity: 1.3 });
+  const iceGeo = (() => { const g = new T.IcosahedronGeometry(.088, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + .14 * Math.sin(p.getX(i) * 60 + p.getY(i) * 47); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .85, p.getZ(i) * k); } return g; })();
+  function buildIce(n) {
+    while (iceG.children.length) iceG.remove(iceG.children[0]);
+    for (let i = 0; i < n; i++) {
+      const m = add(iceG, iceGeo, iceMat); m.renderOrder = 2; m.castShadow = false;
+      const row = Math.floor(i / 11);
+      Object.assign(m, { row: row / Math.max(1, Math.ceil(n / 11) - 1), a: i * 2.399 + row, k: i % 4 === 3 ? .45 : .93, born: clock + i * .012, tilt: i });
+      m.rotation.set(i, i * 2, i * 3);
+    }
+  }
+  function moveIce() {
+    const pile = iceG.children.length > 30 ? .62 : .24, top = Math.max(level * dim.H - .02, .1 + pile * dim.H);
+    iceG.children.forEach(m => {
+      // in soda the ice floats up; with none it sits in a heap
+      const y = lerp(.13, top, lerp(m.row, 1 - (1 - m.row) * (iceG.children.length > 30 ? .95 : .5), clamp(level * 2)));
+      const t = clamp((clock - m.born) / .5), r = (rAt(y) - .05) * m.k;
+      m.position.set(Math.cos(m.a) * r, y + (1 - outBounce(t)) * 1.9 + Math.sin(clock * 1.5 + m.tilt) * .008 * clamp(level * 3), Math.sin(m.a) * r);
+    });
+  }
+
+  // toppings
+  const TOPS = {
+    lime: g => { const t = canvasTex(128, 128, c => { c.fillStyle = "#58b52f"; c.fillRect(0,0,128,128); c.fillStyle = "#f3fbd0"; c.beginPath(); c.arc(64,64,56,0,7); c.fill(); for (let i = 0; i < 8; i++) { c.save(); c.translate(64,64); c.rotate(i*Math.PI/4); c.fillStyle = "#a6dc3e"; c.beginPath(); c.moveTo(0,-7); c.lineTo(17,-46); c.quadraticCurveTo(0,-56,-17,-46); c.fill(); c.restore(); } });
+      const f = new T.MeshStandardMaterial({ map: t, roughness: .25 }), m = add(g, new T.CylinderGeometry(.24, .24, .06, 36), [mat("#4aa524", { roughness: .3 }), f, f], -dim.rt - .01, .05, .12); m.rotation.set(Math.PI / 2, .15, 0); m.rotation.order = "YXZ"; return "rim"; },
+    cherry: g => { ball(g, "#d3142f", -.1, .13, .1, .125, .12, .125, { roughness: .08 }); tube(g, "#3f8a35", [[-.1,.23,.1],[-.06,.38,.1],[.06,.5,.08]], .013); return "float"; },
+    gummy: g => { const m = tube(g, new T.MeshStandardMaterial({ map: canvasTex(128, 8, c => ["#ffd23f","#ff4f6e","#5fd65a","#ff8a2a"].forEach((k, i) => { c.fillStyle = k; c.fillRect(i * 32, 0, 32, 8); })), roughness: .15 }), [[dim.rt*.45,-.1,.12],[dim.rt*.75,.1,.14],[dim.rt+.02,.07,.16],[dim.rt+.09,-.12,.2],[dim.rt,-.3,.26],[dim.rt+.06,-.42,.27]], .055, 0, 48); return "rim"; },
+    sprinkles: g => { for (let i = 0; i < 46; i++) { const a = i * 2.4, r = Math.sqrt(i / 46) * (dim.rt - .1), m = add(g, new T.CylinderGeometry(.013, .013, .075, 6), mat(BULBS[i % 5], { roughness: .3 }), Math.cos(a) * r, .035 + (i % 3) * .012, Math.sin(a) * r); m.rotation.set(Math.PI / 2, 0, i * 1.7); } return "float"; },
+    candy: g => { tube(g, stripes("#ffffff", "#e0304a", 9, 1), [[dim.rt*.45,-.35,-.1],[dim.rt*.7,.1,-.08],[dim.rt*.84,.42,-.06],[dim.rt*1.02,.56,-.05],[dim.rt*1.24,.5,-.03],[dim.rt*1.3,.36,-.02]], .05, 0, 40); return "rim"; },
+    marsh: g => { [[-.16,-.08],[.15,.14],[.05,-.2],[-.12,.2],[.24,-.06],[.02,.02]].forEach(([x, z], i) => { const m = rbox(g, "#fffaf5", x, .06 + (i === 5 ? .1 : 0), z, .16, .13, .16, .045, { roughness: .9 }); m.rotation.set(i * .3, i, .2); }); return "float"; }
+  };
+  const tops = {};
+  function setTops(list) {
+    Object.keys(tops).forEach(id => { if (!list.includes(id)) { tops[id].parent.remove(tops[id]); delete tops[id]; } });
+    list.forEach(id => { if (tops[id]) return; const g = new T.Group(); (TOPS[id](g) === "rim" ? topG : floatG).add(g); g.born = clock; tops[id] = g; });
+  }
+  // lid and straw, for serving
+  function buildLid(on) {
+    while (lidG.children.length) lidG.remove(lidG.children[0]);
+    if (!on) return;
+    const s = cyl(lidG, stripes("#ffffff", "#e0304a", 2, 8), .1, dim.H * .72, -.06, .035, .035, dim.H * 1.15, 14); s.rotation.z = -.2; lidG.born = clock;
+  }
+
+  // the shiny tap that pours things
+  const tap = new T.Group(); tap.position.set(CUP_AT.x, 5, CUP_AT.z); scene.add(tap);
+  const chrome = mat("#dfe3f2", { metalness: .95, roughness: .12 });
+  cyl(tap, chrome, 0, .12, 0, .055, .035, .2); cyl(tap, chrome, 0, .42, 0, .11, .07, .42); cyl(tap, chrome, 0, 2.4, 0, .06, .06, 3.6); ball(tap, "#e0304a", 0, .66, 0, .14, .09, .14, { roughness: .15 });
+  const streamMat = new T.MeshStandardMaterial({ roughness: .1, transparent: true, opacity: .92 });
+  const stream = add(scene, new T.CylinderGeometry(1, .8, 1, 18), streamMat); stream.visible = false; stream.castShadow = false;
+  let pour = null, tapY = 5, slosh = 0;
+
+  // bubbles
+  const bubGeo = new T.SphereGeometry(1, 8, 6), bubMat = new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: .55, roughness: .1 });
+  const bubbles = [...Array(26)].map((_, i) => { const m = new T.Mesh(bubGeo, bubMat); m.scale.setScalar(.009 + (i % 4) * .004); m.renderOrder = 3; cup.add(m); return m; });
+
+  /* ---------- confetti, splashes and fireworks ---------- */
+  const bits = [...Array(170)].map(() => { const m = new T.Mesh(BOX, new T.MeshBasicMaterial({ toneMapped: false })); m.visible = false; scene.add(m); return m; });
+  let bitI = 0;
+  function burst(x, y, z, colors, n, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const b = bits[bitI++ % bits.length], a = Math.random() * TAU, u = Math.random() * 2 - 1, s = (o.speed || 3) * (.4 + Math.random() * .6), r = Math.sqrt(1 - u*u);
+      b.visible = true; b.scale.setScalar(.01); b.position.set(x, y, z); b.material.color.set(colors[i % colors.length]);
+      b.v = o.up ? [Math.cos(a) * s * .45, s, Math.sin(a) * s * .45] : [Math.cos(a) * r * s, u * s, Math.sin(a) * r * s];
+      b.g = o.g ?? 5; b.life = b.max = o.life || 1.5; const k = o.size || .07; b.size = [k, k * (o.flat ? .6 : 1), o.flat ? .01 : k];
+    }
+  }
+
+  /* ---------- decorations bought with coins ---------- */
+  const DECOR = {
+    tree: g => { const t = pine(g, 2.9, -5.2, 1.55); for (let i = 0; i < 26; i++) { const y = .45 + i * .053, a = i * 2.2, r = .68 * (1 - (y - .35) / 1.65); ball(t, bulbMats[i % 5], Math.cos(a) * r, y, Math.sin(a) * r, .06); } const s = add(t, new T.OctahedronGeometry(.17), glow("#ffe45c", 1.6), 0, 1.95, 0); s.scale.z = .5; },
+    snowman: g => { const p = new T.Group(); p.position.set(1.55, GROUND + .3, -4.6); g.add(p); ball(p, "#ffffff", 0, .05, 0, .44, .4, .44, { roughness: .9 }); ball(p, "#ffffff", 0, .6, 0, .32, .3, .32, { roughness: .9 }); [.5,.65].forEach(y => ball(p, "#1b1226", 0, y, .31, .035)); two(k => tube(p, "#6e4526", [[k*.28,.65,0],[k*.55,.8,.05],[k*.68,1,.05]], .022)); const h = new T.Group(); h.position.y = 1.12; h.scale.setScalar(.62); p.add(h); HEADS.snowman(h); const s = add(p, new T.TorusGeometry(.2, .07, 8, 20), mat("#4db8ff", { roughness: .9 }), 0, .85, 0); s.rotation.x = Math.PI/2; },
+    canes: g => { for (let i = 0; i < 7; i++) { const x = -5.4 + i * 1.8; tube(g, stripes("#ffffff", "#e0304a", 9, 1), [[x,GROUND,-4.05],[x,.0,-4.05],[x,.3,-4.05],[x+.14,.48,-4.05],[x+.32,.42,-4.05],[x+.36,.26,-4.05]], .06, 0, 40); } },
+    reindeer: g => { [[-3.6,-5.4,.3],[-2.5,-5.8,.1]].forEach(([x, z, r]) => { const p = new T.Group(); p.position.set(x, GROUND, z); p.rotation.y = r; g.add(p); ball(p, "#a86d3e", 0, .75, -.2, .33, .33, .55); [[-.2,.1],[.2,.1],[-.2,-.5],[.2,-.5]].forEach(([a, b]) => cyl(p, "#8a552c", a, .28, b, .07, .06, .6, 10)); const n = cyl(p, "#a86d3e", 0, 1.05, .22, .13, .2, .5); n.rotation.x = .4; const h = new T.Group(); h.position.set(0, 1.45, .4); h.scale.setScalar(.72); p.add(h); HEADS.reindeer(h); const s = add(p, new T.TorusGeometry(.17, .06, 8, 18), mat("#e0304a"), 0, 1.12, .27); s.rotation.x = 1.9; }); },
+    train: g => { const t = new T.Group(); g.add(t); train = t; ["#e0304a","#249a58","#4db8ff","#ffd23f"].forEach((c, i) => { const k = new T.Group(); k.position.x = i * .92; t.add(k); rbox(k, c, 0, .3, 0, .78, .32, .42, .05); two(s => [-.22,.22].forEach(x => { const w = cyl(k, "#25203a", x, .11, s*.2, .11, .11, .07, 16); w.rotation.x = Math.PI/2; })); if (!i) { rbox(k, "#2b2838", .2, .58, 0, .32, .34, .4, .04); cyl(k, "#2b2838", -.24, .6, 0, .1, .07, .28); ball(k, glow("#fff1b0", 1.4), -.42, .34, 0, .06); } else [[-.18,"#ffffff"],[.14,BULBS[i]]].forEach(([x, q]) => rbox(k, q, x, .56, 0, .26, .24, .26, .03)); }); },
+    aurora: g => { const w = 46, geo = new T.PlaneGeometry(w, 9, 60, 1), p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * .35) * 2); const t = canvasTex(256, 64, (c, W, H) => { for (let x = 0; x < W; x++) { const k = .35 + .65 * Math.abs(Math.sin(x * .07) * Math.sin(x * .19 + 1)), q = c.createLinearGradient(0, 0, 0, H); q.addColorStop(0, "rgba(150,90,255,0)"); q.addColorStop(.45, `rgba(120,140,255,${.35*k})`); q.addColorStop(.8, `rgba(70,255,170,${.8*k})`); q.addColorStop(1, "rgba(70,255,190,0)"); c.fillStyle = q; c.fillRect(x, 0, 1, H); } }); auroraMat = new T.MeshBasicMaterial({ map: t, transparent: true, blending: T.AdditiveBlending, side: T.DoubleSide, depthWrite: false, fog: false, toneMapped: false }); const m = new T.Mesh(geo, auroraMat); m.position.set(0, 16, -52); g.add(m); },
+    fireworks: () => {}
+  };
+  let train = null, auroraMat = null, fireworks = false; const decorG = {};
+  function setDecor(list) { fireworks = list.includes("fireworks"); list.forEach(id => { if (!decorG[id] && DECOR[id]) { const g = decorG[id] = new T.Group(); town.add(g); DECOR[id](g); if (id === "train") train.live = true; if (train) bake(train); bake(g); } }); }
+
+  /* ---------- the shop, seen from the road, for the opening ---------- */
+  const shop = new T.Group(); shop.position.set(0, GROUND, 0); shop.visible = false; scene.add(shop);
+  let parts = [], signMat, shopLamp;
+  function buildShop() {
+    if (parts.length) return;
+    const part = (t, how, f) => { const g = new T.Group(); shop.add(g); f(g); const home = g.position.clone(); bake(g); g.position.copy(home); parts.push({ g, t, how, hit: false }); };
+    part(.2, "drop", g => { rbox(g, "#a9a6c4", 0, .1, 1.7, 6.9, .22, 5, .05); });
+    part(.8, "pop", g => { for (let i = 0; i < 12; i++) for (let j = 0; j < 8; j++) box(g, (i + j) % 2 ? "#ffffff" : "#e0304a", -2.75 + i*.5, .23, .05 + j*.5, .5, .04, .5); });
+    part(1.3, "rise", g => box(g, "#ffe9d2", 0, 1.9, 3.9, 6, 3.4, .18));
+    part(1.7, "rise", g => two(k => box(g, "#ffe9d2", k*2.95, 1.9, 1.7, .16, 3.4, 4.5)));
+    part(2.2, "rise", g => { box(g, "#c62f49", 0, .7, -.5, 6, 1, .2); for (let i = 0; i < 12; i++) if (i % 2) box(g, "#fff3ea", -2.75 + i*.5, .7, -.62, .5, .96, .04); });
+    part(2.7, "drop", g => { two(k => box(g, "#ffe9d2", k*2.4, 2.2, -.5, 1.2, 2.2, .2)); box(g, "#ffe9d2", 0, 3.3, -.5, 6, .7, .2); });
+    part(3.2, "drop", g => { rbox(g, new T.MeshStandardMaterial({ map: wood, roughness: .4 }), 0, 1.25, -.62, 4, .14, .75, .04); });
+    part(3.6, "pop", g => { [["#4db8ff",-1.1],["#ffd23f",-.4],["#ff7ad1",.3],["#4ade80",1]].forEach(([c, x]) => { cyl(g, chrome, x, 1.65, 1.4, .1, .1, .7); ball(g, c, x, 2.05, 1.4, .17); }); box(g, "#8c5a36", 0, 1.05, 1.4, 3, .5, .6); });
+    part(4.0, "drop", g => { rbox(g, "#b3273d", 0, 3.75, 1.7, 6.7, .3, 5.2, .08); rbox(g, "#ffffff", 0, 4, 1.7, 6.6, .3, 5.1, .13, { roughness: .95 }); for (let i = 0; i < 12; i++) ball(g, "#ffffff", -3 + i*.55, 3.9, -.85, .3, .2 + (i%3)*.05, .16, { roughness: .95 }); });
+    part(4.5, "pop", g => { for (let i = 0; i < 10; i++) { const m = box(g, i % 2 ? "#ffffff" : "#ff4f8b", -1.98 + i*.44, 2.95, -1.02, .44, .07, 1.1); m.rotation.x = -.45; ball(g, i % 2 ? "#ffffff" : "#ff4f8b", -1.98 + i*.44, 2.72, -1.5, .22, .11, .06); } });
+    part(4.9, "drop", g => two(k => { const m = cyl(g, stripes("#ffffff", "#e0304a", 2, 7), k*3.1, 1.95, -.72, .16, .16, 3.6); ball(g, "#ffd23f", k*3.1, 3.85, -.72, .22); }));
+    part(5.4, "drop", g => {
+      const t = canvasTex(1024, 256, (c, w, h) => { c.fillStyle = "#2a1f5c"; c.fillRect(0,0,w,h); c.strokeStyle = "#ffd23f"; c.lineWidth = 14; c.strokeRect(16,16,w-32,h-32); c.font = "bold 150px 'Chalkboard SE','Comic Sans MS','Trebuchet MS',sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#ff7ac0"; c.fillText("Pebble Pop", w/2, h/2 + 8); });
+      signMat = new T.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0, roughness: .5 });
+      rbox(g, "#ffd23f", 0, 4.95, -.4, 4.5, 1.25, .2, .08); const p = add(g, new T.PlaneGeometry(4.3, 1.07), signMat, 0, 4.95, -.53); p.rotation.y = Math.PI;
+      two(k => cyl(g, chrome, k*1.6, 4.3, -.3, .05, .05, .6));
+    });
+    part(6, "drop", g => { g.position.set(2.75, 4.15, -.1); cyl(g, "#ff8fb8", 0, .75, 0, .62, .42, 1.3, 32, { roughness: .2 }); cyl(g, "#ffffff", 0, 1.42, 0, .7, .7, .13, 32); ball(g, "#ffffff", 0, 1.48, 0, .58, .3, .58); const s = cyl(g, stripes("#ffffff", "#e0304a", 2, 6), .12, 2, 0, .08, .08, 1.3, 14); s.rotation.z = -.2; });
+    part(6.4, "pop", g => { lights(g, [3, 3.55, -.75], [0, 3.55, -.75], 12, .22); lights(g, [0, 3.55, -.75], [-3, 3.55, -.75], 12, .22); });
+    shopLamp = new T.PointLight(col("#ffc36b"), 0, 9); shopLamp.position.set(0, 2.6, .6); shop.add(shopLamp);
+    // the building crew
+    [["bear",-3.9,"#ff8a2a"],["bunny",3.95,"#4db8ff"],["frog",-4.9,"#a26ac0"]].forEach(([f, x, c], i) => { const p = person({ face: f, coat: c }); p.position.set(x, 1.45, -1.05 - i*.2); p.scale.setScalar(.9); p.rotation.y = Math.PI + (x > 0 ? .3 : -.3); ball(p, c, -.13, -1.3, 0, .15, .2, .18); ball(p, c, .13, -1.3, 0, .15, .2, .18); const h = new T.Group(); h.position.set(.48, -.7, .3); p.add(h); const a = cyl(h, "#8c5a36", 0, .25, 0, .035, .035, .6, 10); box(h, chrome, 0, .55, 0, .14, .14, .32); p.hammer = h; p.i = i; shop.add(p); crew.push(p); });
+  }
+  const crew = [];
+  let film = null;
+  function buildFilm(onHit, onDone) {
+    buildShop(); film = { t: 0, onHit, onDone, lit: false, out: false };
+    parts.forEach(p => { p.g.visible = false; p.hit = false; p.home = p.home || p.g.position.clone(); }); signMat.emissiveIntensity = 0; shopLamp.intensity = 0;
+    shop.visible = behind.visible = true; inside.visible = town.visible = cup.visible = car.visible = tap.visible = false; key.position.set(-6, 9, -7);
+    bulbMats.forEach(m => m.off = true);
+  }
+  function stopFilm() {
+    if (!film) return; film = null;
+    shop.visible = behind.visible = false; inside.visible = town.visible = cup.visible = car.visible = tap.visible = true; key.position.set(-5, 9, 7);
+    bulbMats.forEach(m => m.off = false); resize();
+  }
+  function runFilm(dt) {
+    film.t += dt; const t = film.t;
+    parts.forEach(p => {
+      const k = clamp((t - p.t) / .55); if (k <= 0) return; p.g.visible = true;
+      if (p.how === "drop") p.g.position.y = p.home.y + (1 - outBounce(k)) * 5;
+      else if (p.how === "rise") p.g.scale.y = Math.max(.001, outBack(k));
+      else p.g.scale.setScalar(Math.max(.001, outBack(k)));
+      if (!p.hit && k > .36) { p.hit = true; film.onHit(); burst((Math.random() - .5) * 5, GROUND + .3, -.9, ["#ffffff","#e9dfff"], 9, { speed: 2.2, life: .7, size: .09, g: 2 }); }
+    });
+    const cheer = t > 7.1;
+    crew.forEach(p => { p.position.y = 1.45 + Math.abs(Math.sin(t * (cheer ? 7 : 5) + p.i)) * (cheer ? .45 : .1); p.hammer.rotation.x = cheer ? -2.4 : Math.sin(t * 11 + p.i * 2) * .8; });
+    if (t > 7 && !film.lit) { film.lit = true; bulbMats.forEach(m => m.off = false); film.onHit("lit"); burst(0, 5, -1.5, BULBS, 90, { speed: 6, life: 2.4, flat: true, size: .12, g: 3 }); }
+    if (film.lit) { const f = t < 7.35 && Math.sin(t * 60) > 0 ? .2 : 1; signMat.emissiveIntensity = .9 * f; shopLamp.intensity = 2.2 * f; }
+    const a = -.55 + t * .1, near = smooth(8.6, 9.8, t), R = Math.max(lerp(13.5, 9.6, smooth(0, 3, t)), camera.aspect < 1 ? 12.5 / Math.pow(camera.aspect, .55) * .74 : 0);
+    const d = lerp(lerp(R * 1.35, R, smooth(0, 2.4, t)), 2.2, near);
+    camera.position.set(Math.sin(a) * d * (1 - near), lerp(lerp(11, 3.6, smooth(0, 2.6, t)), 1.6, near), .5 - Math.cos(a) * d);
+    camera.lookAt(0, lerp(2.2, 1.4, near), .5);
+    if (t > 9.5 && !film.out) { film.out = true; film.onDone(); }
+  }
+
+  /* ---------- Utah from above, for the opening ----------
+     The land is computed, not photographed: ranges, lakes and rivers are placed from
+     their real longitude and latitude, and noise fills in the ridges between them.
+     Map units: x = (lon + 114.05) * 77, y = (42 - lat) * 100, so one unit is about 1.1 km. */
+  const LAND = `
+    precision highp float;
+    const vec2 P = vec2(184., 176.6);           // Provo
+    const float YS = 2.5;                        // height of a 1.0 peak, in map units
+    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.); return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+    vec2 h2d(vec2 p) { float a = hash(p) * 6.2832; return vec2(cos(a), sin(a)); }
+    float gn(vec2 p) { vec2 i = floor(p), f = fract(p), w = f*f*f*(f*(f*6.-15.)+10.); return mix(mix(dot(h2d(i), f), dot(h2d(i+vec2(1,0)), f-vec2(1,0)), w.x), mix(dot(h2d(i+vec2(0,1)), f-vec2(0,1)), dot(h2d(i+vec2(1,1)), f-vec2(1,1)), w.x), w.y) * 1.45; }
+    uniform float oct;
+    const mat2 R2 = mat2(.8, .6, -.6, .8);
+    float fbm(vec2 p) { float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = R2 * p * 2.03; a *= .5; } return s; }
+    float ridged(vec2 p) { float s = 0., a = .55, w = 1.; for (int i = 0; i < 11; i++) { if (float(i) >= oct) break; float r = 1. - min(1., abs(gn(p)) * 1.5); r *= r; s += a * r * w; w = clamp(r * 1.7, 0., 1.); p = R2 * p * 2.07; a *= .5; } return s; }
+    float sd(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0., 1.)); }
+    float rg(vec2 p, vec2 a, vec2 b, float w) { float d = sd(p, a, b) / w; return exp(-d * d); }
+    float mountains(vec2 p) {
+      vec2 q = p + (vec2(noise(p * .21), noise(p * .21 + 40.)) - .5) * 3.4;
+      float m = 0.;
+      m = max(m, .74 * rg(q, vec2(183,-60), vec2(176,60), 8.));    // Bear River Range
+      m = max(m, .72 * rg(q, vec2(176,60), vec2(181,118), 5.));    // Wasatch, north
+      m = max(m, .95 * rg(q, vec2(183,122), vec2(190,150), 7.));   // Cottonwoods
+      m = max(m, 1.04 * rg(q, vec2(187.4,155), vec2(189.4,166), 3.3)); // Timpanogos
+      m = max(m, 1.0 * rg(q, vec2(191.8,172.5), vec2(194.,186), 3.5));  // Y Mountain, Provo Peak
+      m = max(m, .95 * rg(q, vec2(190,195), vec2(177,220), 5.));   // Nebo
+      m = max(m, .62 * rg(q, vec2(205,150), vec2(212,215), 13.));
+      m = max(m, .72 * rg(q, vec2(200,225), vec2(190,340), 12.));  // Wasatch Plateau
+      m = max(m, .74 * rg(q, vec2(186,340), vec2(130,440), 14.));
+      m = max(m, 1.0 * rg(q, vec2(232,126), vec2(352,118), 14.));  // Uintas
+      m = max(m, .7 * rg(q, vec2(142,136), vec2(144,168), 4.));    // Oquirrhs
+      m = max(m, .7 * rg(q, vec2(111,136), vec2(114,172), 4.));
+      m = max(m, .9 * rg(q, vec2(126,352), vec2(128,372), 8.));    // Tushars
+      m = max(m, .85 * rg(q, vec2(250,382), vec2(252,398), 6.));   // Henrys
+      m = max(m, .95 * rg(q, vec2(369,350), vec2(370,362), 6.));   // La Sals
+      m = max(m, .8 * rg(q, vec2(354,412), vec2(355,420), 6.));
+      m = max(m, .9 * smoothstep(440., 560., p.x) * (1. - .6 * noise(p * .02))); // Colorado
+      // long thin ranges of the west desert
+      float west = 1. - smoothstep(120., 150., p.x), b = gn(vec2(p.x * .056 + gn(p * .017) * 1.1, p.y * .02 + 3.)) * .5 + .5;
+      return max(m, west * .72 * smoothstep(.56, .9, b));
+    }
+    float lake(vec2 p) {   // below zero is water
+      float n = (fbm(p * .11) - .5) * 17., k = (noise(p * .8) - .5) * 1.4;
+      float gsl = max(sd(p, vec2(99,50), vec2(131,114)) - 23. + n + k, 2.6 + k - sd(p, vec2(143,97), vec2(147,111)));
+      float ul = min(sd(p, vec2(172.6,170), vec2(170.6,187)) - 6.1, length((p - vec2(178.4,182.6)) * vec2(1., 1.5)) - 2.5) + (fbm(p * .7) - .5) * 1.8;
+      return min(min(gsl, ul), length((p - vec2(209., 1.)) * vec2(2.6, 1.)) - 12.);
+    }
+    float height(vec2 p) {
+      float m = mountains(p); m *= mix(1., .55 + .9 * fbm(p * .09 + 20.), 1. - smoothstep(10., 40., length(p - P))); float east = smoothstep(195., 250., p.x + (fbm(p * .03 + 60.) - .5) * 90. * smoothstep(20., 90., length(p - P))) * smoothstep(130., 190., p.y);
+      float h = m * (.30 + 1.02 * ridged(p * .13 + 7.)) * smoothstep(.0, .42, m);
+      h += east * (.16 + .2 * smoothstep(.42, .6, fbm(p * .045)) + .06 * ridged(p * .1)) + .012 * fbm(p * 1.3);
+      return h * smoothstep(0., 1.6, lake(p));
+    }
+    float river(vec2 p, vec2 a, vec2 b, float am) { vec2 w = vec2(noise(p * .13 + 9.), noise(p * .13 + 71.)) - .5; return sd(p + w * am, a, b); }`;
+  const PAINT = `
+    uniform vec2 c; uniform float size; varying vec2 u;
+    float urban(vec2 p) { float a = sd(p, vec2(174.5,154), vec2(180.5,167)) - 3.4, b = sd(p, vec2(181.8,170), vec2(186.4,187)) - 3.1, s = sd(p, vec2(164,103), vec2(168,140)) - 7., o = sd(p, vec2(160,75), vec2(162,92)) - 4.; return min(min(a, b), min(s, o)) + (fbm(p * .6) - .5) * 4.; }
+    void main() {
+      vec2 p = c + (u - .5) * size; float e = size / 2048. * 1.3, h = height(p), hx = height(p + vec2(e, 0)), hy = height(p + vec2(0, e));
+      float steep = size > 300. ? 2.6 : size > 40. ? 1.5 : 1.15;
+      vec3 n = normalize(vec3(-(hx - h) / e * YS * steep, 1., -(hy - h) / e * YS * steep));
+      float f = fbm(p * .35), g = fbm(p * 3.1), slope = 1. - n.y, north = 1. - smoothstep(150., 330., p.y);
+      // bare ground: sage and dust, turning to red rock in the south and east
+      vec3 col = mix(vec3(.55,.49,.39), vec3(.68,.61,.49), f); col = mix(col, vec3(.43,.42,.32), smoothstep(.5, .75, fbm(p * .08 + 5.)) * .6);
+      float red = smoothstep(215., 330., p.y + (p.x - 200.) * .35 + (fbm(p * .03) - .5) * 120.) * smoothstep(60., 190., p.x + (p.y - 250.) * .3);
+      vec3 rock = mix(vec3(.66,.36,.22), vec3(.80,.56,.38), fbm(p * .16 + 2.)); rock = mix(rock, vec3(.46,.22,.15), smoothstep(.48, .62, fbm(p * .07 + 30.) + (g - .5) * .12) * .55);
+      col = mix(col, rock, red * .9);
+      // salt flats
+      float salt = 1. - smoothstep(.65, 1.15, length((p - vec2(38., 118.)) / vec2(36., 42.)) + (f - .5) * .8); col = mix(col, vec3(.90,.88,.85), salt * .85);
+      // forest, then bare rock, then snow
+      float wood = smoothstep(.14, .32, h + (g - .5) * .14) * (1. - smoothstep(.72, .95, h)) * (1. - .55 * red); col = mix(col, mix(vec3(.17,.23,.15), vec3(.29,.32,.21), g), wood * .85);
+      col = mix(col, vec3(.44,.40,.38), smoothstep(.55, .85, h) * .7); col = mix(col, vec3(.40,.35,.32), smoothstep(.35, .6, slope) * .5);
+      float line = mix(.62, .34, north), snow = smoothstep(line, line + .14, h + (g - .5) * (size > 300. ? .1 : .3) + (f - .5) * .14) * (1. - smoothstep(.55, .8, slope) * .6);
+      float dust = north * smoothstep(.40, .62, fbm(p * .045 + 11.) + (f - .5) * .3 + (g - .5) * (size > 300. ? .06 : .3)) * .75 * (1. - salt); // patchy valley snow
+      // towns and farms along the Wasatch Front
+      dust = max(dust, (1. - smoothstep(9., 24., length(p - P))) * smoothstep(.36, .56, fbm(p * .8 + 3.) + (g - .5) * .3) * .85);
+      float wet = lake(p), town = (1. - smoothstep(-1., 1., urban(p))) * (1. - smoothstep(.05, .16, h)) * smoothstep(.1, .7, wet);
+      float farm = (1. - smoothstep(0., 7., urban(p))) * (1. - smoothstep(.05, .14, h)); vec2 fc = floor(p * 1.8); float fh = hash(fc);
+      col = mix(col, mix(vec3(.40,.42,.27), vec3(.62,.56,.40), fh), farm * .6);
+      col = mix(col, vec3(.93,.95,.98), max(snow, dust * (1. - town * .6)) * .95);
+      vec2 r = p - P;
+      if (size > 40.) { vec2 q = r * (size > 300. ? 1.6 : 6.3); float road = smoothstep(.86, .97, max(fract(q.x), fract(q.y))); col = mix(col, mix(vec3(.50,.49,.49), vec3(.74,.73,.73), hash(floor(r * (size > 300. ? 3. : 24.)))) - road * .1, town * .8); }
+      else {
+        // streets, roofs, trees and shadows
+        vec2 q = r / .17, id = floor(q), k = fract(q), m6 = mod(id, 5.); float hb = hash(id + 500.);
+        float w = .055, rd = min(min(k.x, 1. - k.x) - (m6.x < .5 && k.x < .5 || m6.x > 3.5 && k.x > .5 ? .06 : 0.), min(k.y, 1. - k.y) - (m6.y < .5 && k.y < .5 || m6.y > 3.5 && k.y > .5 ? .06 : 0.));
+        bool big = hb > .80 && length(r) < 2.4; vec2 dv = big ? vec2(2., 1.) : vec2(5., 4.), l = (k - .08) / .84 * dv, li = floor(l), lf = fract(l) - .5; float hh = hash(id * 7. + li), h2 = hash(id * 3. + li + 90.);
+        vec2 sz = vec2(.25 + .14 * hh, .22 + .14 * h2), a = abs(lf) - sz, sh = abs(lf - vec2(.13, .12)) - sz;
+        vec3 lot = mix(vec3(.80,.82,.86), vec3(.47,.46,.37), smoothstep(.4, .65, noise(p * 9.))), ct = mix(lot, vec3(.20,.25,.18), smoothstep(.62, .72, noise(p * 46.)) * .85);
+        if (hb < .93) { ct *= mix(1., .55, 1. - smoothstep(-.03, .05, max(sh.x, sh.y))); vec3 roof = hh < .45 ? vec3(.93,.94,.97) : hh < .62 ? vec3(.52,.50,.52) : hh < .8 ? vec3(.55,.40,.33) : vec3(.72,.68,.62); roof *= big ? 1. : (lf.y > 0. ? .86 : 1.05); ct = mix(ct, roof, 1. - smoothstep(-.03, .03, max(a.x, a.y))); }
+        ct = mix(vec3(.36,.36,.39), ct, smoothstep(w - .015, w + .015, rd)); col = mix(col, ct, town);
+        float fw = abs(sd(p + vec2(sin(p.y * .6) * .25, 0.), vec2(178.8,158), vec2(183.2,192))); col = mix(col, vec3(.42,.42,.45), (1. - smoothstep(.05, .07, fw)) * smoothstep(.1, .5, wet)); col = mix(col, vec3(.82,.82,.84), 1. - smoothstep(.004, .012, fw));
+      }
+      // rivers and lakes
+      float px = size / 2048., rv = min(river(p, vec2(345,340), vec2(300,402), 22.), min(river(p, vec2(300,402), vec2(205,505), 26.), min(river(p, vec2(330,95), vec2(300,250), 26.), river(p, vec2(300,250), vec2(304,398), 24.))));
+      col = mix(col, vec3(.16,.27,.30), (1. - smoothstep(.35, .5 + px * 1.6, rv)) * .85);
+      float pr = river(p, vec2(188.6,168.4), vec2(178.6,174.2), 7.); if (size < 300.) col = mix(col, vec3(.17,.28,.33), 1. - smoothstep(.05, .06 + px * 1.5, pr));
+      float water = 1. - smoothstep(-px, px, wet); vec3 deep = mix(vec3(.23,.42,.46), vec3(.07,.19,.29), smoothstep(0., 7., -wet)); if (p.y < 78. && p.x < 160.) deep = mix(deep, vec3(.47,.33,.36), smoothstep(80., 70., p.y) * .6); // the pink north arm
+      // low winter sun, blue shadows
+      float sun = max(0., dot(n, normalize(vec3(-.62, .62, -.48)))), sky = .5 + .5 * n.y; vec3 lit = col * (vec3(1.32,1.24,1.10) * sun + vec3(.30,.36,.48) * sky * .8);
+      lit = mix(lit, deep + .03 * (noise(p * 7.) - .5), water);
+      // state line, faint like an atlas overlay
+      if (size > 300.) { vec2 z = p; float bx = min(min(sd(z, vec2(0), vec2(231,0)), sd(z, vec2(231,0), vec2(231,100))), min(sd(z, vec2(231,100), vec2(385,100)), sd(z, vec2(385,100), vec2(385,500)))); bx = min(bx, min(sd(z, vec2(385,500), vec2(0,500)), sd(z, vec2(0,500), vec2(0))));
+        bool inn = z.x > 0. && z.y > 0. && z.y < 500. && z.x < 385. && !(z.x > 231. && z.y < 100.); if (!inn) lit = mix(vec3(dot(lit, vec3(.33))), lit, .7) * .82; lit = mix(lit, vec3(1.,.97,.85), (1. - smoothstep(.7, 1.5 + px, bx)) * .9); }
+      gl_FragColor = vec4(pow(clamp(lit, 0., 1.), vec3(.94)), 1.);
+    }`;
+  let earth = null;
+  function buildEarth() {
+    if (earth) return;
+    const s = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, 1, 5000), quad = new T.PlaneGeometry(2, 2), qs = new T.Scene(), qc = new T.Camera(), old = renderer.getRenderTarget();
+    const shared = { eye: { value: new T.Vector3() }, haze: { value: 1 }, dusk: { value: 0 } }, max = Math.min(2048, renderer.capabilities.maxTextureSize);
+    const levels = [[230,220,2400,5],[192,250,640,7],[186,178,96,9],[186.6,177,19,11]].map(([x, y, size, oct]) => {
+      const tex = size > 1000 ? 1024 : max, rt = new T.WebGLRenderTarget(tex, tex, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, depthBuffer: false }); rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      const head = LAND, un = { c: { value: new T.Vector2(x, y) }, size: { value: size }, oct: { value: oct } };
+      const m = new T.Mesh(quad, new T.ShaderMaterial({ uniforms: un, vertexShader: "varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }", fragmentShader: head + PAINT, depthTest: false })); m.frustumCulled = false;
+      qs.add(m); renderer.setRenderTarget(rt); renderer.render(qs, qc); qs.remove(m); m.material.dispose();
+      const land = new T.Mesh(new T.PlaneGeometry(1, 1, 200, 200), new T.ShaderMaterial({ side: T.DoubleSide, transparent: true, uniforms: { ...un, ...shared, map: { value: rt.texture } },
+        vertexShader: `${head} uniform vec2 c; uniform float size; varying vec2 u; varying vec3 wp; void main() { u = position.xy + .5; vec2 p = c + position.xy * size; wp = vec3(p.x - P.x, height(p) * YS, p.y - P.y); gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
+        fragmentShader: `precision highp float; uniform sampler2D map; uniform vec3 eye; uniform float haze, dusk; varying vec2 u; varying vec3 wp; void main() { vec3 k = texture2D(map, u).rgb; k *= mix(vec3(1.), vec3(1.08,.80,.86), dusk); float d = distance(eye, wp), f = 1. - exp(-pow(d / haze, 1.5)); k = mix(k, mix(vec3(.66,.76,.90), vec3(.93,.66,.74), dusk), f); vec2 q = abs(u - .5) * 2.; gl_FragColor = vec4(k, 1. - smoothstep(.72, .98, max(q.x, q.y))); }` }));
+      land.frustumCulled = false; land.visible = false; s.add(land); return land;
+    });
+    renderer.setRenderTarget(old); 
+    // a broken layer of cloud to fall through
+    const cloud = new T.Mesh(new T.PlaneGeometry(700, 700), new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: T.DoubleSide, uniforms: { ...shared, oct: { value: 1 }, t: { value: 0 } }, vertexShader: "varying vec3 wp; void main() { wp = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }",
+      fragmentShader: `${LAND} uniform vec3 eye; uniform float t; varying vec3 wp; void main() { vec2 q = wp.xz * .022 + vec2(t * .02, 0.); float n = fbm(q + fbm(q * 2.) * .7), a = smoothstep(.62, .9, n), l = fbm(q + vec2(-.12, -.1)); a *= smoothstep(6., 45., distance(eye, wp)) * (1. - smoothstep(200., 340., length(wp.xz))); gl_FragColor = vec4(mix(vec3(1.), vec3(.74,.79,.88), clamp((l - n) * 3. + .35, 0., 1.)), a * .9); }` }));
+    cloud.rotation.x = -Math.PI / 2; cloud.position.y = 34; cloud.visible = false; s.add(cloud);
+    earth = { s, cam, levels, cloud, shared, on: false, k: 0, D: 1 };
+  }
+  // k runs 0 (space) to 1 (over the rooftops)
+  const eTarget = new T.Vector3();
+  function placeEarth(k) {
+    const E = earth, c = E.cam, e = k * k * (3 - 2 * k); c.aspect = W / Hh;
+    const D0 = Math.max(640, 470 / c.aspect) / (2 * Math.tan(20 * Math.PI / 180)), D = E.D = D0 * Math.pow(8.2 / D0, e), pan = smooth(0, .62, e), tilt = smooth(.52, 1, e);
+    eTarget.set(lerp(192 - 184, .9, pan), lerp(0, .75, tilt), lerp(262 - 176.6, -.6, pan));
+    const pitch = lerp(89.5, 21, tilt) * Math.PI / 180, turn = lerp(0, 68, smooth(.4, 1, e)) * Math.PI / 180;
+    // start north-up, finish over the lake looking east at the mountains
+    c.position.set(eTarget.x - Math.sin(turn) * Math.cos(pitch) * D, eTarget.y + Math.sin(pitch) * D, eTarget.z + Math.cos(turn) * Math.cos(pitch) * D);
+    c.up.set(Math.sin(turn), 0, -Math.cos(turn)).multiplyScalar(Math.sin(pitch)).add(new T.Vector3(0, Math.cos(pitch), 0)); c.lookAt(eTarget);
+    c.near = D * .02; c.far = D * 3 + 2600; c.updateProjectionMatrix(); c.updateMatrixWorld();
+    E.shared.eye.value.copy(c.position); E.shared.haze.value = lerp(9000, 62, smooth(.3, 1, e)); E.shared.dusk.value = smooth(.75, 1, e) * .5; E.cloud.material.uniforms.t.value = clock;
+  }
+  const skyDay = new T.Color("#a9c4e6"), skyDusk = new T.Color("#e9a4bc"), skyNow = new T.Color();
+  function drawEarth() {
+    const E = earth, auto = renderer.autoClear; renderer.autoClear = false;
+    renderer.setClearColor(skyNow.copy(skyDay).lerp(skyDusk, E.shared.dusk.value)); renderer.clear();
+    // coarse to fine, each level painted over the last
+    [...E.levels, E.cloud].forEach((m, i) => { if (i === 2 && E.D > 700 || i === 3 && E.D > 130) return; m.visible = true; renderer.clearDepth(); renderer.render(E.s, E.cam); m.visible = false; });
+    renderer.autoClear = auto;
+  }
+  function endEarth() { if (!earth) return; earth.levels.forEach(m => { m.material.uniforms.map.value.dispose(); m.geometry.dispose(); m.material.dispose(); }); earth.cloud.geometry.dispose(); earth.cloud.material.dispose(); earth = null; }
+  const proj = new T.Vector3();
+  function earthPoint(lon, lat, up = 0) { proj.set((lon + 114.05) * 77 - 184, up, (42 - lat) * 100 - 176.6).project(earth.cam); return [(proj.x + 1) / 2 * W, (1 - proj.y) / 2 * Hh, proj.z < 1]; }
+
+  /* ---------- size and camera ---------- */
+  let W = 1, Hh = 1, px = 0, py = 0, cx = 0, cy = 0, halfW = 2;
+  function resize() {
+    W = stage.clientWidth || 1; Hh = stage.clientHeight || 1;
+    renderer.setSize(W, Hh, false); camera.aspect = W / Hh;
+    const half = Math.max(1.72 / camera.aspect, 1.85); camera.fov = 2 * Math.atan(half / 5.3) * 180 / Math.PI; halfW = half * camera.aspect;
+    camera.updateProjectionMatrix();
+    posts.forEach((p, i) => p.position.x = (i ? 1 : -1) * Math.min(halfW * 1.12, 4.3));
+    topLights.scale.x = Math.min(1.7, Math.max(1, halfW / 2.3));
+  }
+  new ResizeObserver(resize).observe(stage); resize();
+  stage.addEventListener("pointermove", e => { px = e.clientX / innerWidth - .5; py = e.clientY / innerHeight - .5; });
+
+  /* ---------- every frame ---------- */
+  let clock = 0, serving = null, nextWork = 1.5, onTick = () => {};
+  const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function step(dt) {
+    clock += dt;
+    bulbMats.forEach((m, i) => { const k = m.off ? .05 : .75 + .7 * Math.sin(clock * 2.4 + i * 1.3); m.emissiveIntensity = Math.max(.05, k); haloMats[i].opacity = m.off ? 0 : .1 + .16 * Math.max(0, k); });
+    const f = flakes.attributes.position.array;
+    for (let i = 0; i < FL; i++) { f[i*3+1] -= dt * (.55 + (i % 5) * .13); f[i*3] += Math.sin(clock + i) * dt * .22; if (f[i*3+1] < GROUND) f[i*3+1] = 9; }
+    flakes.attributes.position.needsUpdate = true;
+    bits.forEach(b => { if (!b.visible) return; b.life -= dt; if (b.life <= 0) { b.visible = false; return; } b.v[1] -= b.g * dt; const drag = Math.exp(-1.2 * dt); for (let i = 0; i < 3; i++) b.v[i] *= drag; b.position.x += b.v[0]*dt; b.position.y += b.v[1]*dt; b.position.z += b.v[2]*dt; b.rotation.x += dt * 7; b.rotation.y += dt * 5; const k = Math.min(1, b.life / b.max * 2); b.scale.set(b.size[0]*k, b.size[1]*k, Math.max(.001, b.size[2]*k)); });
+    if (earth && earth.on) return;
+    if (film) { runFilm(dt); return; }
+
+    onTick(dt);
+    // camera sways gently and follows the pointer, so the depth shows
+    cx += (px * 1.5 - cx) * Math.min(1, dt * 4); cy += (py * .7 - cy) * Math.min(1, dt * 4);
+    camera.position.set(cx + (calm ? 0 : Math.sin(clock * .4) * .09), 2.2 - cy, 5.75); camera.lookAt(cx * .15, 1.12, -.4);
+
+    // car
+    if (carMode === "in") { carT += dt; const k = clamp(carT / 1.1), e = 1 - Math.pow(1 - k, 3); car.position.x = lerp(9, CAR_X, e); wheels.forEach(w => w.rotation.z = car.position.x * -2.7 * -1); if (k === 1) carMode = "here"; }
+    if (carMode === "out") { carT += dt; car.position.x = CAR_X - carT * carT * 9; wheels.forEach(w => w.rotation.z = car.position.x * 2.7); if (car.position.x < -14) carMode = "gone"; }
+    car.position.y = GROUND + .04 + Math.sin(clock * 16) * .006;
+    if (driver) {
+      moodT += dt; const h = driver.head; let y = 1.98 + Math.sin(clock * 2.2) * .02, ry = .16 + Math.sin(clock * .9) * .12, rz = Math.sin(clock * 1.3) * .05;
+      if (mood === "happy") { y += Math.abs(Math.sin(moodT * 8)) * .24 * Math.max(0, 1 - moodT / 1.8); rz = Math.sin(moodT * 8) * .16; }
+      if (mood === "meh") { ry += Math.sin(moodT * 9) * .32 * Math.max(0, 1 - moodT / 1.1); }
+      driver.position.y = y; h.rotation.set(0, ry, rz);
+    }
+    if (train) train.position.set(((clock * 1.5) % 26) * -1 + 12, GROUND + .02, -6.4);
+    if (auroraMat) { auroraMat.map.offset.x = Math.sin(clock * .06) * .1; auroraMat.opacity = .7 + .25 * Math.sin(clock * .5); }
+
+    // pouring
+    if (pour) { pour.t += dt; if (pour.end && pour.t > pour.end) pour = null; }
+    const tapWant = pour ? 1.98 + (dim.H - 1.08) * .5 : 4.6; tapY += (tapWant - tapY) * Math.min(1, dt * (pour ? 16 : 6)); tap.position.y = tapY;
+    slosh += ((pour ? .02 : .003) - slosh) * Math.min(1, dt * 3);
+    level += (want - level) * Math.min(1, dt * (pour && !pour.end ? 30 : 6));
+    stream.visible = !!pour && tapY < 2.6;
+    if (stream.visible) { const b = Math.max(.05, level * dim.H), h = Math.max(.02, tapY - b), w = pour.w * (1 + Math.sin(clock * 40) * .07); stream.position.set(CUP_AT.x, b + h/2, CUP_AT.z); stream.scale.set(w, h, w); streamMat.color.copy(col(pour.c)); }
+    shapeLiquid(dt); moveIce();
+    const fizz = drinkNow && drinkNow.soda;
+    bubbles.forEach((b, i) => { const t = (clock * (.35 + (i % 5) * .08) + i * .13) % 1, h = level * dim.H; b.visible = !!fizz && h > .1; if (b.visible) { const y = .06 + t * (h - .05), r = rAt(y) * (.99); b.position.set(Math.cos(i * 2.4) * r, y, Math.sin(i * 2.4) * r); } });
+    topG.position.y = dim.H; floatG.position.y = Math.max(.05, level * dim.H + .03);
+    Object.values(tops).forEach(g => { const t = clamp((clock - g.born) / .55); g.position.y = (1 - outBounce(t)) * 1.7; g.visible = t > 0; });
+    if (zoneMesh) zoneMat.opacity = .34 + .16 * Math.sin(clock * 6);
+
+    // serve: the cup hops over to the customer
+    if (serving) {
+      serving.t += dt; const k = clamp((serving.t - .3) / .55), e = k * k * (3 - 2 * k);
+      cup.position.set(lerp(CUP_AT.x, CAR_X + .42, e), lerp(0, .5, e) + Math.sin(e * Math.PI) * .8, lerp(CUP_AT.z, ROAD + .95, e)); cup.rotation.y = e * TAU; cup.scale.setScalar(lerp(1, .62, e));
+      if (lidG.children[0]) lidG.position.y = (1 - outBack(clamp(serving.t / .25))) * 1;
+      if (k === 1 && !serving.done) { serving.done = true; mood = serving.stars > 1 ? "happy" : "meh"; moodT = 0; if (serving.stars === 3) burst(CAR_X, 2, ROAD + .8, BULBS, 46, { up: true, speed: 5, flat: true, size: .09, life: 1.7 }); if (serving.stars === 3 && fireworks) [[-2.6,5.4],[2.4,6.2],[.3,7]].forEach(([x, y], i) => setTimeout(() => burst(x, y, -11, [BULBS[i], BULBS[i+1], "#ffffff"], 38, { speed: 6.5, life: 1.5, size: .13, g: 1.6 }), i * 260)); const f = serving.cb; f && f(); }
+      if (serving.done) cup.position.x = car.position.x + .42;
+    } else { const t = clamp((clock - cup.born) / .4); cup.scale.setScalar(Math.max(.01, outBack(t))); }
+    // keep the scene busy: a little glint of work every so often
+  }
+  let last = 0, slow = 0, frames = 0, quality = 0;
+  function loop(now) { requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000 || 0); 
+    // too slow for this device? lower the sharpness, then the shadows
+    const gap = now - last; last = now;
+    if (gap > 4 && gap < 120) { slow += gap; if (++frames === 90) { if (slow / 90 > 27 && quality < 3) { quality++; renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [2, 1.4, 1, 1][quality])); if (quality === 3) { key.castShadow = false; } resize(); } frames = slow = 0; } } else frames = slow = 0;
+    step(dt); if (earth && earth.on) drawEarth(); else renderer.render(scene, camera); }
+  requestAnimationFrame(loop);
+
+  /* ---------- what the game can ask for ---------- */
+  function setDrink(d, instant) {
+    const prev = drinkNow || {}, key = d.soda + d.syrup.join() + d.cream;
+    if (prev.size !== d.size) { dim = DIM[d.size]; buildCup(); cup.born = clock; Object.keys(tops).forEach(id => { tops[id].parent.remove(tops[id]); delete tops[id]; }); }
+    if (prev.ice !== d.ice) buildIce(d.ice === "lots" ? 55 : d.ice === "little" ? 20 : 0);
+    if (key !== recipe) { recolor(d, level < .03); recipe = key; }
+    want = Math.max(d.soda ? d.level : 0, d.syrup.length * .05 + (d.cream ? .06 : 0));
+    setTops(d.top);
+    if (instant) { level = want; cur.set(tgt); }
+    drinkNow = { size: d.size, ice: d.ice, soda: d.soda };
+  }
+  return {
+    info: () => renderer.info.render, draw: () => earth && earth.on ? drawEarth() : renderer.render(scene, camera),
+    earthOpen() { buildEarth(); earth.on = true; placeEarth(0); }, earthView: k => { placeEarth(k); return earth.D; }, earthClose: endEarth, earthPoint, setDrink, setDecor, portrait, burst, BULBS, step, HEADS,
+    newCup(d) { serving = null; buildLid(false); cup.position.copy(CUP_AT); cup.rotation.y = 0; cup.born = clock; level = 0; setDrink(d); level = want; },
+    zone(z) { zone = z; buildZone(); },
+    arrive(c) { buildCar(c); car.position.x = 9; carMode = "in"; carT = 0; mood = "idle"; },
+    here(c) { buildCar(c); car.position.x = CAR_X; carMode = "here"; mood = "idle"; },
+    leave() { carMode = "out"; carT = 0; },
+    noCar() { carMode = "gone"; car.position.x = 16; },
+    pourStart(c, w = .06) { pour = { c, w, t: 0 }; }, pourStop() { if (pour && !pour.end) pour = null; },
+    squirt(c) { pour = { c, w: .035, t: 0, end: .5 }; },
+    spill(c) { burst(CUP_AT.x, dim.H, CUP_AT.z, [c, "#ffffff"], 5, { up: true, speed: 2.4, life: .8, size: .06 }); },
+    serve(n, cb) { zone = null; buildZone(); buildLid(true); serving = { t: 0, stars: n, cb }; },
+    react(n) { mood = n > 1 ? "happy" : "meh"; moodT = 0; },
+    party() { burst(0, 1.6, 1.2, BULBS, 120, { speed: 6, life: 2.6, flat: true, size: .09, g: 3 }); },
+    buildFilm, stopFilm, set onTick(f) { onTick = f; }
+  };
+})();
+/* ====================================================================
+   GAME: rules, menus and modes
+   ==================================================================== */
+const MENU = {
+  size:  [ {id:"small", name:"Small cup"}, {id:"big", name:"Big cup"} ],
+  ice:   [ {id:"little", name:"Little ice"}, {id:"lots", name:"Lots of ice"} ],
+  soda:  [ {id:"cola", name:"Cola", color:"#5a2411"}, {id:"lemonlime", name:"Lemon-Lime", color:"#cdf06a"}, {id:"rootbeer", name:"Root Beer", color:"#8a4218"},
+           {id:"orange", name:"Orange Pop", color:"#ff8a12"}, {id:"pink", name:"Pink Lemonade", color:"#ff85b0"}, {id:"cran", name:"Cranberry", color:"#c9163f"} ],
+  syrup: [ {id:"coconut", name:"Coconut", color:"#f4ecd8"}, {id:"raspberry", name:"Raspberry", color:"#d3165a"}, {id:"peach", name:"Peach", color:"#ffa56b"}, {id:"vanilla", name:"Vanilla", color:"#f0cb6c"},
+           {id:"blue", name:"Blue Razz", color:"#1a7dff"}, {id:"strawberry", name:"Strawberry", color:"#ff2f45"}, {id:"mint", name:"Peppermint", color:"#5fe0b0"}, {id:"ginger", name:"Gingerbread", color:"#a8602a"} ],
+  cream: [ {id:"sweet", name:"Sweet Cream", color:"#fff0cf"}, {id:"coco", name:"Coconut Cream", color:"#ffffff"} ],
+  top:   [ {id:"lime", name:"Lime"}, {id:"cherry", name:"Cherry"}, {id:"gummy", name:"Gummy Worm"}, {id:"sprinkles", name:"Sprinkles"}, {id:"candy", name:"Candy Cane"}, {id:"marsh", name:"Marshmallows"} ]
+};
+const TABS = [ ["size","Cup","big"], ["ice","Ice","lots"], ["soda","Soda","bubbles"], ["syrup","Syrup","syrup","#ff3b4e"], ["cream","Cream","cream","#fff6e0"], ["top","Extras","cherry"] ];
+const COLS = { size:2, ice:2, soda:3, syrup:4, cream:2, top:3 };
+const MULTI = { syrup:3, top:3 };
+const find = (cat, id) => MENU[cat].find(x => x.id === id);
+const CUSTOMERS = [
+  {face:"bear", name:"Bruno Bear", car:"#e8523f", coat:"#3f6fc9"}, {face:"bunny", name:"Hazel Bunny", car:"#8d5cf0", coat:"#ff7ab0"}, {face:"fox", name:"Fern Fox", car:"#1fa596", coat:"#2f7d4f"},
+  {face:"frog", name:"Fritz Frog", car:"#ffab12", coat:"#c9573f"}, {face:"panda", name:"Poppy Panda", car:"#ff5fa2", coat:"#7a55d0"}, {face:"dino", name:"Dex Dino", car:"#2f78e0", coat:"#ff8a2a"},
+  {face:"cow", name:"Moo-riel", car:"#4fae38", coat:"#d9455f"}, {face:"unicorn", name:"Uni", car:"#e85cc8", coat:"#58a8ff"}, {face:"dog", name:"Biscuit", car:"#c0692c", coat:"#2fa58a"}, {face:"cowboy", name:"Cowboy Cal", car:"#7d4a2c", coat:"#3a64b0"},
+  {face:"elf", name:"Jingle the Elf", car:"#1f9a55"}, {face:"snowman", name:"Mr. Flurry", car:"#5cb8f0"}, {face:"reindeer", name:"Ruby Reindeer", car:"#b3273d", coat:"#249a58"}, {face:"ginger", name:"Ginger Snap", car:"#ff7f9f"}
+];
+const SANTA = { face:"santa", name:"Santa", car:"#d11f34", scarf:"#ffffff" };
+const CAR_COLORS = ["#e8523f","#8d5cf0","#1fa596","#ffab12","#ff5fa2","#2f78e0","#4fae38"];
+const SHOP = [ ["canes","Candy cane lane",40], ["snowman","Snowman",60], ["tree","Christmas tree",90], ["reindeer","Reindeer pair",130], ["train","Toy train",180], ["aurora","Northern lights",240], ["fireworks","Fireworks for 3 stars",300] ];
+
+/* ---------- saved things ---------- */
+const PER_DAY = 5, MAX_FACES = 8;
+let save = { day:1, coins:0, sound:true, music:true, voice:false, decor:[], film:false, asked:false };
+try { Object.assign(save, JSON.parse(localStorage.getItem("pebblepop") || "{}")); } catch (e) {}
+const persist = () => { try { localStorage.setItem("pebblepop", JSON.stringify(save)); } catch (e) {} };
+// Photos never leave this device: they're cropped on a canvas and kept in this browser.
+let faces = [];
+try { faces = JSON.parse(localStorage.getItem("pebblepop-faces") || "[]").filter(f => f && (String(f.photo).startsWith("data:image/") || World.HEADS[f.face])); } catch (e) {}
+const saveFaces = () => { queue = []; try { localStorage.setItem("pebblepop-faces", JSON.stringify(faces)); return true; } catch (e) { return false; } };
+
+/* ---------- helpers ---------- */
+const rand = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+const pick = (cat, n) => shuffle(MENU[cat]).slice(0, n).map(x => x.id);
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const pic = (c, cls = "") => `<img class="pic ${cls}" alt="" src="${esc(c.photo || World.portrait(c.face))}">`;
+// timers that die when the player leaves the screen that started them
+let run = 0;
+const later = (f, ms) => { const r = run; setTimeout(() => r === run && f(), ms); };
+
+/* ---------- sound ---------- */
+let audio, musicOut;
+function wake() {
+  try {
+    if (!audio) { audio = new (window.AudioContext || window.webkitAudioContext)(); musicOut = audio.createGain(); musicOut.connect(audio.destination); musicOut.gain.value = save.music ? 1 : 0; setInterval(playMusic, 400); }
+    if (audio.state === "suspended" && !document.hidden) audio.resume();
+  } catch (e) {}
+}
+addEventListener("pointerdown", wake); addEventListener("keydown", wake);
+document.addEventListener("visibilitychange", () => { if (audio) document.hidden ? audio.suspend() : audio.resume(); });
+function tone(freq, dur = .12, delay = 0, type = "sine", vol = .15, out) {
+  if (!audio || (!out && !save.sound)) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = out ? delay : audio.currentTime + delay;
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g); g.connect(out || audio.destination); o.start(t); o.stop(t + dur);
+}
+// old carols (public domain) on little bells: [note, beats] with 0 = rest
+const CAROLS = [
+  [.27, "76 1 76 1 76 2 76 1 76 1 76 2 76 1 79 1 72 1.5 74 .5 76 4 77 1 77 1 77 1.5 77 .5 77 1 76 1 76 1 76 .5 76 .5 76 1 74 1 74 1 76 1 74 2 79 2 76 1 76 1 76 2 76 1 76 1 76 2 76 1 79 1 72 1.5 74 .5 76 4 77 1 77 1 77 1.5 77 .5 77 1 76 1 76 1 76 .5 76 .5 79 1 79 1 77 1 74 1 72 4 0 2"],
+  [.33, "79 1.5 77 .5 76 1 74 1 72 1 74 1 76 1 72 1 74 .5 76 .5 77 .5 74 .5 76 1.5 74 .5 72 1 71 1 72 2 79 1.5 77 .5 76 1 74 1 72 1 74 1 76 1 72 1 74 .5 76 .5 77 .5 74 .5 76 1.5 74 .5 72 1 71 1 72 2 74 1.5 76 .5 77 1 74 1 76 1.5 77 .5 79 1 74 1 76 .5 78 .5 79 1 81 .5 83 .5 84 1 83 1 81 1 79 2 79 1.5 77 .5 76 1 74 1 72 1 74 1 76 1 72 1 81 .5 81 .5 81 .5 81 .5 79 1.5 77 .5 76 1 74 1 72 2 0 2"],
+  [.36, "67 1 72 1 72 .5 74 .5 72 .5 71 .5 69 1 69 1 69 1 74 1 74 .5 76 .5 74 .5 72 .5 71 1 67 1 67 1 76 1 76 .5 77 .5 76 .5 74 .5 72 1 69 1 67 .5 67 .5 69 1 74 1 71 1 72 2 0 2"]
+];
+let tune = 0, tuneAt = 0;
+function playMusic() {
+  if (audio.state !== "running" || tuneAt - audio.currentTime > 1) return;
+  let t = Math.max(tuneAt, audio.currentTime + .1);
+  const [beat, notes] = CAROLS[tune++ % CAROLS.length], n = notes.split(" ").map(Number);
+  for (let i = 0; i < n.length; i += 2) {
+    if (n[i]) { const f = 440 * 2 ** ((n[i] - 69) / 12); tone(f, .7, t, "sine", .05, musicOut); tone(f * 3, .3, t, "sine", .012, musicOut); if (i % 8 === 0) tone(f / 4, .5, t, "triangle", .05, musicOut); }
+    t += n[i+1] * beat;
+  }
+  tuneAt = t;
+}
+const setMusic = () => { if (musicOut) musicOut.gain.value = save.music ? 1 : 0; };
+const sfx = {
+  size: () => tone(330, .15, 0, "triangle"),
+  ice:  () => { for (let i = 0; i < 9; i++) tone(1300 + Math.random()*1200, .06, .08 + i*.05, "square", .035); },
+  syrup:() => { tone(520, .1); tone(390, .14, .08); }, cream:() => { tone(260, .25, 0, "triangle"); tone(350, .25, .1, "triangle"); },
+  top:  () => { tone(880, .1); tone(1180, .12, .09); }, fizz: () => tone(260 + pouring.level * 620 + Math.random()*90, .07, 0, "sine", .07),
+  dump: () => { tone(200, .2, 0, "sawtooth", .07); tone(120, .25, .1, "sawtooth", .07); }, honk: () => { tone(392, .13, 0, "square", .045); tone(494, .18, .16, "square", .045); },
+  yay:  () => [523,659,784,1047].forEach((f, i) => tone(f, .25, i*.09, "triangle")), okay: () => [523,587].forEach((f, i) => tone(f, .2, i*.12, "triangle")),
+  oops: () => { tone(300, .2, 0, "triangle"); tone(220, .3, .15, "triangle"); }, tick: () => tone(900, .05, 0, "square", .05),
+  hammer:() => { tone(170, .09, 0, "square", .1); tone(1100, .05, 0, "triangle", .07); }, coin: () => { tone(988, .08); tone(1319, .25, .08); }
+};
+function speak(text, force) {
+  if ((!save.voice && !force) || !window.speechSynthesis) return;
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = .95; u.pitch = 1.15; speechSynthesis.speak(u);
+}
+
+/* ---------- orders ---------- */
+const POUR = [.74, .95], BULL = [.815, .875]; // good pour, and a perfect one
+const emptyDrink = () => ({ size:"small", ice:null, soda:null, level:0, syrup:[], cream:null, top:[] });
+const makeOrder = day => ({
+  size: rand(MENU.size).id, ice: rand(MENU.ice).id, soda: rand(MENU.soda).id,
+  syrup: pick("syrup", day >= 6 ? 3 : day >= 4 ? 2 : 1),
+  cream: day >= 2 && (day >= 4 || Math.random() < .75) ? rand(MENU.cream).id : null,
+  top: day >= 3 ? pick("top", day >= 5 ? 2 : 1) : []
+});
+function partyOrder(full) { const o = makeOrder(1), c = Math.random() < .5; if (full || c) o.cream = rand(MENU.cream).id; if (full || !c) o.top = pick("top", 1); return o; }
+function checklist(o, d) {
+  const L = [ {cat:"size", id:o.size, ok:d.size === o.size}, {cat:"ice", id:o.ice, ok:d.ice === o.ice}, {cat:"soda", id:o.soda, ok:d.soda === o.soda && d.level > .03} ];
+  o.syrup.forEach(id => L.push({cat:"syrup", id, ok:d.syrup.includes(id)}));
+  if (o.cream) L.push({cat:"cream", id:o.cream, ok:d.cream === o.cream});
+  o.top.forEach(id => L.push({cat:"top", id, ok:d.top.includes(id)}));
+  return L;
+}
+const extras = (o, d) => d.syrup.filter(x => !o.syrup.includes(x)).length + d.top.filter(x => !o.top.includes(x)).length + (d.cream && !o.cream ? 1 : 0);
+const label = i => find(i.cat, i.id).name + (i.cat === "syrup" ? " syrup" : "");
+function judge() {
+  const L = checklist(order, drink), missed = L.filter(i => !i.ok).map(label), right = L.length - missed.length, ex = extras(order, drink);
+  const pourOk = drink.level >= POUR[0] && drink.level <= POUR[1], bull = drink.level >= BULL[0] && drink.level <= BULL[1];
+  const perfect = !missed.length && !ex, share = Math.max(0, right - ex) / L.length;
+  const n = perfect && pourOk ? 3 : share >= .6 ? 2 : 1;
+  const why = missed.length ? "Missed: " + missed.join(", ") : ex ? "Something extra got in there!" : !pourOk ? (drink.level < POUR[0] ? "Pour a little more next time" : "A bit too full!") : bull ? "Perfect pour bonus!" : "";
+  return { n, why, bull: bull && pourOk, right, ex, perfect };
+}
+
+/* ---------- playing ---------- */
+let mode = "menu", tab = "size", drink = emptyDrink(), order = null, customer = null, busy = false, queue = [];
+let served = 0, dayStars = 0, dayCoins = 0, streak = 0, tip = 0, peek = 0, hidden = false, seen = {};
+const pouring = { on:false, level:0 };
+let party = null; // { players, rounds, round, who, time, left }
+
+// popped from the end, so a face drives up first, then faces and animals take turns
+function lineUp(skip) {
+  const animals = shuffle(CUSTOMERS), fam = faces.filter(f => f !== skip);
+  if (!fam.length) return animals;
+  const list = [];
+  shuffle(fam).forEach((f, i) => list.push(animals[i], { ...f, car:rand(CAR_COLORS), coat:rand(CAR_COLORS) }));
+  return list;
+}
+function showGame(bigPour = false) {
+  $("screen").hidden = true; $("hud").hidden = $("panel").hidden = false; $("toast").hidden = true;
+  $("mixer").hidden = bigPour; $("bigPour").hidden = !bigPour;
+  $("trashBtn").hidden = $("serveBtn").hidden = bigPour;
+}
+function toast(html, ms) { const t = $("toast"); t.hidden = true; void t.offsetWidth; t.innerHTML = html; t.hidden = false; const id = toast.id = Math.random(); setTimeout(() => { if (toast.id === id) t.hidden = true; }, ms); }
+
+function nextCustomer() {
+  drink = emptyDrink(); tab = "size"; seen = { size:1 }; busy = false; hidden = false; peek = 0; tip = 10;
+  if (!queue.length) queue = lineUp(party && party.players[party.who].f);
+  const santa = mode === "day" && served === PER_DAY - 1;
+  customer = santa ? SANTA : queue.pop();
+  order = mode === "free" ? null : mode === "day" ? makeOrder(save.day) : partyOrder(party.kind === "memory");
+  if (mode === "day" && !santa && save.day >= 3 && served === 2) peek = 7;
+  if (mode === "party" && party.kind === "memory") { peek = party.players[party.who].little ? 10 : 5; busy = true; }
+  World.newCup(drink); World.arrive(customer); sfx.honk();
+  render();
+  if (order) speak(orderSentence());
+}
+const orderSentence = () => `Hi! I'm ${customer.name}. May I please have: ${checklist(order, drink).map(label).join(", ")}?`;
+
+function render() {
+  $("homeBtn").innerHTML = icon("home"); $("muteBtn").innerHTML = icon(save.sound || save.music ? "soundOn" : "soundOff");
+  status(); World.zone(["size","ice","soda"].includes(tab) ? POUR : null);
+  if (mode === "free") { $("says").textContent = "Make anything you like, then press Serve!"; $("wants").innerHTML = ""; }
+  else if (order) {
+    const right = peek > 0 ? `<span>Remember it! ${Math.ceil(peek)}</span>` : mode === "day" ? `<span>Tip ${icon("coin")} ${Math.ceil(tip)}</span>` : "";
+    $("says").innerHTML = `<span>${esc(customer.name)} says: "May I please have..."</span>${right}`;
+    $("wants").innerHTML = hidden ? `<span class="want">Shh! It's a secret order. What was it?${mode === "day" ? " Tap to peek." : ""}</span>`
+      : checklist(order, peek > 0 ? emptyDrink0 : drink).map(i => `<span class="want ${i.ok ? "done" : ""}">${i.ok ? icon("check") : art(i.cat, find(i.cat, i.id))}${find(i.cat, i.id).name}</span>`).join("");
+  }
+  $("tabs").innerHTML = TABS.map(([id, name, p, c]) => `<button data-tab="${id}" class="${id === tab ? "on" : ""}" aria-pressed="${id === tab}">${icon(p, c)}${name}</button>`).join("");
+  $("hint").textContent = tab === "soda" ? "Press and HOLD. Stop inside the green band!" : "";
+  $("choices").style.gridTemplateColumns = `repeat(${COLS[tab]}, 1fr)`;
+  $("choices").innerHTML = MENU[tab].map(x => { const on = MULTI[tab] ? drink[tab].includes(x.id) : drink[tab] === x.id; return `<button data-id="${x.id}" class="${on ? "on" : ""}" aria-pressed="${on}">${art(tab, x)}<span>${x.name}</span></button>`; }).join("");
+  const need = c => c !== "size" && (!order || (MULTI[c] ? order[c].length : order[c]));
+  $("serveBtn").classList.toggle("ready", !busy && drink.level > .03 && !!order && TABS.every(([c]) => !need(c) || (MULTI[c] ? drink[c].length : drink[c])));
+}
+const emptyDrink0 = { size:null, syrup:[], top:[], level:0 };
+function status() {
+  const s = $("status"); let hurry = false;
+  if (mode === "free") s.textContent = "Invent a Drink";
+  else if (mode === "day") s.innerHTML = `Day ${save.day} · ${icon("car")} ${served+1}/${PER_DAY} · ${icon("coin")} ${save.coins}`;
+  else if (party) { const p = party.players[party.who]; hurry = party.kind === "rush" && party.left < 10; s.innerHTML = `${esc(p.name)} · ${party.score} pts${party.kind === "rush" ? ` · ${Math.max(0, Math.ceil(party.left))}s` : ""}`; }
+  s.classList.toggle("hurry", hurry);
+}
+
+// after one-answer steps, hop to the next thing this order needs
+function hop() {
+  const i = TABS.findIndex(t => t[0] === tab);
+  if (MULTI[tab] && (!order || drink[tab].length < order[tab].length)) return;
+  for (let k = i + 1; k < TABS.length; k++) { const c = TABS[k][0]; if (!order || (MULTI[c] ? order[c].length : order[c])) { if (!seen[c]) { seen[c] = 1; tab = c; } return; } }
+}
+function choose(id) {
+  if (busy || tab === "soda") return;
+  let added = true;
+  if (MULTI[tab]) { const L = drink[tab], i = L.indexOf(id); if (i >= 0) { L.splice(i, 1); added = false; } else { L.push(id); if (L.length > MULTI[tab]) L.shift(); } }
+  else if (tab === "size") drink.size = id;
+  else { added = drink[tab] !== id; drink[tab] = added ? id : null; }
+  sfx[tab]();
+  if (added && (tab === "syrup" || tab === "cream")) World.squirt(find(tab, id).color);
+  World.setDrink(drink);
+  if (added) hop();
+  render();
+}
+
+// hold to pour
+function pourStart(id, btn) {
+  if (busy || pouring.on) return;
+  if (mode === "party" && party.kind === "pour") { id = party.soda; }
+  if (drink.soda !== id) { drink.soda = id; drink.level = 0; }
+  Object.assign(pouring, { on:true, level:drink.level, btn, fizz:0, color:find("soda", id).color, rate: party && party.kind === "pour" ? party.rate : .4 });
+  btn && btn.classList.add("held"); World.setDrink(drink); World.pourStart(pouring.color, .075);
+}
+function pourStop() {
+  if (!pouring.on) return;
+  pouring.on = false; pouring.btn && pouring.btn.classList.remove("held"); World.pourStop();
+  if (mode === "party" && party && party.kind === "pour") return pourScored();
+  if (drink.level >= POUR[0]) { if (drink.level >= BULL[0] && drink.level <= BULL[1]) { toast("Perfect pour!", 800); sfx.coin(); } hop(); }
+  render();
+}
+World.onTick = dt => {
+  if (pouring.on) {
+    drink.level = pouring.level = Math.min(1, pouring.level + pouring.rate * dt); World.setDrink(drink);
+    pouring.fizz -= dt; if (pouring.fizz <= 0) { pouring.fizz = .06; sfx.fizz(); if (drink.level >= 1) World.spill(pouring.color); }
+  }
+  if ($("hud").hidden) return;
+  if (peek > 0) { const a = Math.ceil(peek); peek -= dt; if (peek <= 0) { peek = 0; hidden = true; busy = false; sfx.tick(); render(); } else if (Math.ceil(peek) !== a) render2(); }
+  else if (mode === "day" && !busy && tip > 0 && !hidden) { const a = Math.ceil(tip); tip = Math.max(0, tip - dt / 4); if (Math.ceil(tip) !== a) render2(); }
+  if (mode === "party" && party.kind === "rush" && !busy && party.left > 0) { const a = Math.ceil(party.left); party.left -= dt; if (Math.ceil(party.left) !== a) { status(); if (party.left < 6) sfx.tick(); } if (party.left <= 0) timeUp(); }
+};
+// refresh just the ticket, so buttons under a finger are never rebuilt
+function render2() { const s = $("says").lastElementChild; if (peek > 0) s.textContent = `Remember it! ${Math.ceil(peek)}`; else s.innerHTML = `Tip ${icon("coin")} ${Math.ceil(tip)}`; }
+
+function serve() {
+  if (busy || pouring.on) return;
+  if (!drink.soda || drink.level < .03) { toast("The cup needs some soda first!", 1300); sfx.oops(); tab = "soda"; render(); return; }
+  busy = true; const r = order ? judge() : { n:3 };
+  $("serveBtn").classList.remove("ready");
+  const token = run;
+  World.serve(r.n, () => {
+    if (token !== run) return;
+    r.n === 3 ? sfx.yay() : sfx.okay();
+    if (mode === "free") return later(recipeCard, 1100);
+    if (mode === "party") {
+      const pts = Math.max(0, r.right - r.ex) * 10 + (r.perfect ? 40 : 0) + (r.bull ? 20 : 0); party.score += pts; status();
+      toast(`${stars(r.n)}+${pts} points<small>${esc(r.why)}</small>`, 1300);
+      return later(() => { World.leave(); later(() => { if (party.kind === "memory" && ++party.done >= 2) endTurn(); else nextCustomer(); }, 450); }, party.kind === "rush" ? 750 : 1400);
+    }
+    streak = r.n === 3 ? streak + 1 : 0;
+    const times = (streak >= 6 ? 3 : streak >= 3 ? 2 : 1) * (customer === SANTA ? 2 : 1), coins = (r.n * 5 + (r.n > 1 ? Math.ceil(tip) : 0) + (r.bull ? 3 : 0)) * times;
+    save.coins += coins; dayCoins += coins; dayStars += r.n; persist(); status(); sfx.coin();
+    const words = ["Thank you! I'll try it.", "Yum! Pretty close!", "PERFECT! Just what I wanted!"][r.n - 1]; speak(words);
+    toast(`${stars(r.n)}${words}<small>${esc(r.why)}</small>+${coins} ${icon("coin")}${times > 1 ? ` <small>${customer === SANTA ? "Santa pays double!" : ""} ${streak >= 3 ? streak + " perfect in a row!" : ""}</small>` : ""}`, 2100);
+    later(() => { World.leave(); served++; later(() => served >= PER_DAY ? endDay() : nextCustomer(), 600); }, r.why ? 2300 : 1700);
+  });
+}
+
+/* ---------- screens ---------- */
+function screen(html, dim = true) {
+  run++; pouring.on = false; World.pourStop(); World.zone(null);
+  $("hud").hidden = $("panel").hidden = true;
+  const s = $("screen"); s.hidden = false; s.className = dim ? "dim" : ""; s.innerHTML = html; s.scrollTop = 0;
+}
+const on = (id, f) => $(id).onclick = f;
+const SHOWCASE = [
+  { size:"big", ice:"lots", soda:"pink", level:.86, syrup:["blue"], cream:"coco", top:["candy","cherry","sprinkles"] },
+  { size:"big", ice:"little", soda:"orange", level:.88, syrup:["raspberry"], cream:"sweet", top:["lime","cherry"] },
+  { size:"big", ice:"lots", soda:"lemonlime", level:.86, syrup:["mint"], cream:null, top:["candy","marsh"] }
+];
+function menu() {
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  mode = "menu"; party = null; order = null; World.setDecor(save.decor);
+  const toggle = (k, name, a, b) => `<button class="small ${save[k] ? "" : "off"}" data-toggle="${k}" aria-pressed="${save[k]}">${icon(save[k] ? a : b)} ${name}</button>`;
+  screen(`<h1>Pebble Pop<br>Drive-Thru</h1><div class="grow"></div>
+    <div class="menuBtns">
+      <button class="wide pink" id="mParty">${icon("trophy")} Family Party</button>
+      <button class="wide green" id="mPlay">${icon("play")} Play Day ${save.day}</button>
+      <button id="mFree">${icon("flask")} Invent a Drink</button><button id="mFaces">${icon("camera")} Your Faces</button>
+      <button id="mShop">${icon("gift")} Decorate</button><button id="mFilm">${icon("home")} Watch Opening</button>
+    </div>
+    <div class="row">${toggle("music","Music","musicOn","musicOff")}${toggle("sound","Sounds","soundOn","soundOff")}${toggle("voice","Read aloud","talkOn","talkOff")}</div>
+    ${save.day > 1 ? '<button class="small" id="mReset">Start over at Day 1</button>' : ""}`, false);
+  World.newCup({ ...rand(SHOWCASE) }); World.here(rand([SANTA, ...CUSTOMERS]));
+  on("mParty", () => begin(partySetup)); on("mPlay", () => begin(startDay)); on("mFree", () => begin(startFree));
+  on("mFaces", () => facesScreen(menu)); on("mShop", shopScreen); on("mFilm", () => film(menu));
+  if ($("mReset")) on("mReset", () => { screen(`<div class="card"><h2>Start over?</h2><p>This goes back to Day 1 with no coins or decorations. Your faces stay.</p></div><div class="row"><button class="big" id="no">Keep playing</button><button class="big pink" id="yes">Start over</button></div>`); on("no", menu); on("yes", () => { Object.assign(save, { day:1, coins:0, decor:[] }); persist(); location.reload(); }); });
+  $("screen").querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => { const k = b.dataset.toggle; save[k] = !save[k]; persist(); setMusic(); if (k === "voice" && save.voice) speak("I'll read the orders out loud!"); const [n, a, z] = { music:["Music","musicOn","musicOff"], sound:["Sounds","soundOn","soundOff"], voice:["Read aloud","talkOn","talkOff"] }[k]; b.innerHTML = `${icon(save[k] ? a : z)} ${n}`; b.classList.toggle("off", !save[k]); b.setAttribute("aria-pressed", save[k]); });
+}
+// the first time: show the opening, then ask about faces
+function begin(go) {
+  const ask = () => save.asked || faces.length ? go() : facesScreen(() => { save.asked = true; persist(); go(); }, true);
+  if (save.film) return ask();
+  film(ask);
+}
+
+function startDay() { run++; mode = "day"; party = null; served = dayStars = dayCoins = streak = 0; queue = []; showGame(); nextCustomer(); }
+function startFree() { run++; mode = "free"; party = null; showGame(); nextCustomer(); }
+function endDay() {
+  const done = save.day++; persist();
+  const news = { 2:"Customers now want <b>cream</b>!", 3:"Customers now want <b>extras</b>, and one has a <b>secret order</b>!", 4:"Now it's <b>two syrups</b>!", 5:"Now it's <b>two extras</b>!", 6:"Expert mode: <b>three syrups</b>!" }[save.day] || "Keep that shop fizzing!";
+  const goal = SHOP.find(s => !save.decor.includes(s[0]));
+  screen(`<h1>Day ${done}<br>done!</h1><div class="card">${stars(Math.round(dayStars / PER_DAY))}<p style="font-size:1.2rem">You earned <b>${dayCoins} ${icon("coin")}</b><br>You have <b>${save.coins} ${icon("coin")}</b></p><p>${news}</p>${goal ? `<p>${save.coins >= goal[2] ? `You can buy the <b>${goal[1]}</b>!` : `${goal[2] - save.coins} more coins for the <b>${goal[1]}</b>.`}</p>` : ""}</div>
+    <button class="big green" id="next">${icon("play")} Day ${save.day}</button><div class="row"><button id="deco">${icon("gift")} Decorate</button><button id="home">${icon("home")} Menu</button></div>`);
+  on("next", startDay); on("deco", shopScreen); on("home", menu); sfx.yay(); World.party();
+}
+function recipeCard() {
+  const name = `The ${rand(["Sparkly","Wiggly","Jolly","Rocket","Giggle","Snowy","Sunset","Unicorn","Cosmic","Merry"])} ${rand(["Splash","Twister","Volcano","Snowball","Zinger","Slurp","Blizzard","Rodeo","Fizz","Sleigh"])}`;
+  const d = drink, steps = [`Get a ${d.size === "big" ? "big" : "small"} cup${d.ice ? ` and add ${d.ice === "lots" ? "lots of" : "a little"} ice` : ""}.`, `Pour in ${find("soda", d.soda).name}.`];
+  if (d.syrup.length) steps.push(`Stir in ${d.syrup.map(i => find("syrup", i).name).join(" and ")} syrup.`);
+  if (d.cream) steps.push(`Add a splash of ${find("cream", d.cream).name}.`);
+  if (d.top.length) steps.push(`Top it with ${d.top.map(i => find("top", i).name).join(" and ")}.`);
+  const c = customer; speak(`${name}!`);
+  screen(`<div class="card">${pic(c, "huge")}<h2>${name}</h2><p>${esc(c.name)} says "${rand(["WOW! That's amazing!","Mmm, so fizzy!","My new favorite!","That tickles my nose!","Yee-haw, delicious!"])}"</p><hr><b>Make it for real</b><ol>${steps.map(s => `<li>${s}</li>`).join("")}</ol></div><button class="big green" id="again">Make another</button><button id="home">${icon("home")} Menu</button>`);
+  on("again", startFree); on("home", menu);
+}
+function shopScreen() {
+  mode = "menu"; order = null;
+  screen(`<div class="card"><h2>Decorate your drive-thru</h2><p>You have <b>${save.coins} ${icon("coin")}</b>. Serve customers to earn more.</p><div class="goods">${SHOP.map(([id, n, c]) => { const own = save.decor.includes(id); return `<button data-buy="${id}" class="${own ? "owned" : save.coins < c ? "off" : ""}" ${own ? "disabled" : ""}>${n}<br>${own ? icon("check") + " Yours" : icon("coin") + " " + c}</button>`; }).join("")}</div><p id="shopNote" role="status"></p></div><div class="grow"></div><button class="big" id="home">${icon("home")} Menu</button>`, false);
+  on("home", menu);
+  $("screen").querySelectorAll("[data-buy]").forEach(b => b.onclick = () => { const [id, n, c] = SHOP.find(s => s[0] === b.dataset.buy); if (save.coins < c) { sfx.oops(); $("shopNote").textContent = `${c - save.coins} more coins to go!`; return; } save.coins -= c; save.decor.push(id); persist(); World.setDecor(save.decor); sfx.yay(); World.party(); shopScreen(); $("shopNote").textContent = `${n} is up. Look outside!`; });
+}
+
+/* ---------- family party ---------- */
+const ROUNDS = {
+  rush:   { name:"Holiday Rush", how:"Serve as many customers as you can before time runs out!" },
+  pour:   { name:"Perfect Pour", how:"Hold to pour. Let go right on the glowing line. Three cups, and they get faster!" },
+  memory: { name:"Secret Order", how:"Look at the order fast! Then it disappears. Two customers." }
+};
+let chosen = null;
+function partySetup() {
+  mode = "menu"; order = null;
+  chosen = chosen ? chosen.filter(c => faces.includes(c.f)) : [];
+  faces.forEach(f => { if (!chosen.some(c => c.f === f)) chosen.push({ f, play:true, little:false }); });
+  const n = chosen.filter(c => c.play).length;
+  screen(`<h1>Family Party</h1><div class="card"><p>Pass the phone around! Everyone plays three mini-games, and the top score wins.</p>
+    <div class="people">${chosen.map((c, i) => `<div class="person"><button class="person ${c.play ? "on" : "off"}" data-play="${i}" aria-pressed="${c.play}">${pic(c.f)}${esc(c.f.name)}</button><button class="small ${c.little ? "green" : ""}" data-little="${i}" aria-pressed="${c.little}">${c.little ? icon("check") : ""} Little kid</button></div>`).join("")}</div>
+    <p>${n < 2 ? "Add at least two players to start." : "Little kids get extra time. Tap a face to sit out."}</p></div>
+    <div class="row"><button id="add">${icon("camera")} Add players</button></div>
+    ${n >= 2 ? `<button class="big green" id="full">${icon("play")} Play all 3 rounds</button><button id="quick">Quick game: 1 round</button>` : ""}<button id="home">${icon("home")} Menu</button>`);
+  $("screen").querySelectorAll("[data-play]").forEach(b => b.onclick = () => { const c = chosen[b.dataset.play]; c.play = !c.play; partySetup(); });
+  $("screen").querySelectorAll("[data-little]").forEach(b => b.onclick = () => { const c = chosen[b.dataset.little]; c.little = !c.little; partySetup(); });
+  on("add", () => facesScreen(partySetup)); on("home", menu);
+  const go = rounds => { party = { players: shuffle(chosen.filter(c => c.play)).map(c => ({ ...c.f, f:c.f, little:c.little, total:0 })), rounds, round:0, who:0 }; mode = "party"; passPhone(); };
+  if (n >= 2) { on("full", () => go(["rush","pour","memory"])); on("quick", () => go(["rush"])); }
+}
+const ranked = () => [...party.players].sort((a, b) => b.total - a.total);
+const board = () => ranked().map((p, i) => `<div class="score"><span>${i + 1}</span>${pic(p, "tiny")}<span>${esc(p.name)}</span><span>${p.total}</span></div>`).join("");
+function passPhone() {
+  const p = party.players[party.who], r = ROUNDS[party.kind = party.rounds[party.round]]; order = null;
+  screen(`<h1>Pass to<br>${esc(p.name)}!</h1>${pic(p, "huge")}<div class="card"><h2>Round ${party.round + 1}: ${r.name}</h2><p>${r.how}</p></div><button class="big green" id="ready">I'm ready!</button>${party.round && !party.who ? `<div class="card"><b>Scores so far</b>${board()}</div>` : ""}<button class="small" id="quit">Quit party</button>`);
+  speak(`Pass to ${p.name}! ${r.name}. ${r.how}`); on("ready", startTurn); on("quit", menu);
+}
+function startTurn() {
+  run++; const p = party.players[party.who]; party.score = 0; party.done = 0; party.left = p.little ? 70 : 45; queue = [];
+  if (party.kind === "pour") { showGame(true); World.noCar(); customer = p; World.here({ ...p, car:rand(CAR_COLORS), coat:rand(CAR_COLORS) }); nextPour(); }
+  else { showGame(); nextCustomer(); }
+}
+function nextPour() {
+  drink = emptyDrink(); drink.size = "big"; busy = false; party.soda = rand(MENU.soda).id; party.goal = .4 + Math.random() * .5; party.rate = (.32 + party.done * .16) * (party.players[party.who].little ? .65 : 1);
+  World.newCup(drink); World.zone([party.goal - .015, party.goal + .015]); status();
+  $("says").textContent = `Cup ${party.done + 1} of 3`; $("wants").innerHTML = `<span class="want">Fill it right to the green line</span>`;
+  $("bigPour").innerHTML = `${icon("soda", find("soda", party.soda).color)}Hold to pour`;
+}
+function pourScored() {
+  if (drink.level < .04) return; // a slip of the finger doesn't count
+  busy = true; const off = Math.abs(drink.level - party.goal), pts = Math.max(5, Math.round(100 - off * 420)); party.score += pts; status();
+  off < .02 ? (sfx.yay(), World.party()) : sfx.okay(); World.react(off < .06 ? 3 : 1);
+  toast(`${off < .02 ? "BULLSEYE!" : off < .06 ? "So close!" : drink.level > party.goal ? "Too much!" : "Too little!"}<small>+${pts} points</small>`, 1200);
+  later(() => ++party.done >= 3 ? endTurn() : nextPour(), 1500);
+}
+function timeUp() { if (pouring.on) { pouring.on = false; World.pourStop(); } busy = true; sfx.oops(); toast("Time's up!", 1300); later(endTurn, 1500); }
+function endTurn() {
+  const p = party.players[party.who]; p.total += party.score;
+  screen(`<h1>${party.score} points!</h1>${pic(p, "huge")}<div class="card"><p style="font-size:1.2rem">Nice work, ${esc(p.name)}!</p><p>Total: <b>${p.total}</b></p></div><button class="big green" id="next">Next</button>`); World.party(); sfx.yay();
+  on("next", () => { if (++party.who >= party.players.length) { party.who = 0; if (++party.round >= party.rounds.length) return podium(); } passPhone(); });
+}
+function podium() {
+  const r = ranked(), tie = r.filter(p => p.total === r[0].total), spots = [[1, 90, "#dfe4f2"], [0, 140, "#ffd23f"], [2, 60, "#e8a066"]].filter(s => r[s[0]]);
+  screen(`<h1>${tie.length > 1 ? "It's a tie!" : esc(r[0].name) + "<br>wins!"}</h1><div class="podium">${spots.map(([i, h, c]) => `<div>${pic(r[i], i ? "" : "huge")}<br>${esc(r[i].name)}<b style="height:${h}px;background:${c}">${1 + r.findIndex(p => p.total === r[i].total)}</b></div>`).join("")}</div><div class="card">${board()}<p>The champion picks the first soda flavor for real!</p></div><button class="big green" id="again">Play again</button><button id="home">${icon("home")} Menu</button>`);
+  speak(tie.length > 1 ? "It's a tie!" : `${r[0].name} wins!`, false); sfx.yay(); World.party(); later(() => World.party(), 900); later(() => World.party(), 1800);
+  on("again", partySetup); on("home", menu);
+}
+
+/* ---------- your faces ---------- */
+function facesScreen(back, first, note = "") {
+  mode = "menu"; order = null; const full = faces.length >= MAX_FACES;
+  screen(`<h1>${first ? "Your face<br>in the game?" : "Your Faces"}</h1><div class="card"><p style="font-size:1.1rem">Add your family! They drive up as customers and play in Family Party.</p><p>Grown-ups: pictures stay on this device. They are not uploaded.</p>${note ? `<p role="alert"><b>${note}</b></p>` : ""}
+    <div class="people">${faces.map((f, i) => `<div class="person">${pic(f)}${esc(f.name)}<button class="small" data-remove="${i}">Remove</button></div>`).join("")}</div></div>
+    ${full ? "<div class='card'>The car line is full! Remove someone to add another.</div>" : `<div class="row"><label class="filebtn big pink">${icon("camera")} Add a photo<input type="file" id="photo" accept="image/*"></label><button class="big" id="animal">Add an animal</button></div>`}
+    <button class="big green" id="done">${faces.length ? "Done" : first ? "No thanks" : "Back"}</button>`);
+  if (!full) { $("photo").onchange = e => loadPhoto(e.target.files[0], back, first); on("animal", () => animalScreen(back, first)); }
+  on("done", back);
+  $("screen").querySelectorAll("[data-remove]").forEach(b => b.onclick = () => { faces.splice(+b.dataset.remove, 1); saveFaces(); facesScreen(back, first); });
+}
+function keep(f, back, first) { faces.push(f); facesScreen(back, first, saveFaces() ? "" : "This device couldn't save that, so it will be gone when you close the game."); }
+function animalScreen(back, first) {
+  let k = null; const kinds = [...CUSTOMERS.map(c => c.face), "santa"];
+  screen(`<div class="card"><h2>Who are you?</h2><p><input type="text" id="who" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off"></p><div class="people">${kinds.map(i => `<button class="person" data-k="${i}" aria-label="${i}">${pic({ face:i })}</button>`).join("")}</div></div><button class="big green" id="ok">That's me!</button><button id="no">Cancel</button>`);
+  const bs = [...$("screen").querySelectorAll("[data-k]")], sel = i => { k = i; bs.forEach(b => b.classList.toggle("on", b.dataset.k === i)); };
+  bs.forEach(b => b.onclick = () => sel(b.dataset.k)); sel(rand(kinds.filter(i => !faces.some(f => f.face === i))));
+  on("ok", () => keep({ name: $("who").value.trim() || `Player ${faces.length + 1}`, face:k }, back, first)); on("no", () => facesScreen(back, first));
+}
+function loadPhoto(file, back, first) {
+  if (!file) return;
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => { URL.revokeObjectURL(url); cropScreen(img, back, first); };
+  img.onerror = () => { URL.revokeObjectURL(url); facesScreen(back, first, "That picture didn't open. Try a different one."); };
+  img.src = url;
+}
+function cropScreen(img, back, first) {
+  screen(`<div class="card"><h2>Fill the circle with your face</h2><p>Drag to move. Slide to zoom.</p><canvas id="crop" width="240" height="240"></canvas><p><input type="range" id="zoom" min="1" max="5" step="0.01" value="1" aria-label="Zoom"></p><input type="text" id="who" maxlength="14" placeholder="Name" aria-label="Name" autocomplete="off"></div><button class="big green" id="ok">That's me!</button><button id="no">Cancel</button>`);
+  const cv = $("crop"), g = cv.getContext("2d"), base = 240 / Math.min(img.width, img.height); let zoom = 1, x = 0, y = 0, last = null;
+  const paint = () => { const w = img.width * base * zoom, h = img.height * base * zoom, mx = (w - 240) / 2, my = (h - 240) / 2; x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y)); g.clearRect(0, 0, 240, 240); g.drawImage(img, 120 - w/2 + x, 120 - h/2 + y, w, h); };
+  cv.onpointerdown = e => { last = e; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { if (!last) return; x += e.clientX - last.clientX; y += e.clientY - last.clientY; last = e; paint(); };
+  cv.onpointerup = cv.onpointercancel = () => last = null;
+  $("zoom").oninput = e => { const z = +e.target.value; x *= z / zoom; y *= z / zoom; zoom = z; paint(); };
+  on("no", () => facesScreen(back, first));
+  on("ok", () => { const s = document.createElement("canvas"); s.width = s.height = 200; s.getContext("2d").drawImage(cv, 0, 0, 200, 200); keep({ name: $("who").value.trim() || "Superstar", photo: s.toDataURL("image/jpeg", .85) }, back, first); });
+  paint();
+}
+
+/* ---------- the opening: Utah from space, then Provo, then the shop goes up ---------- */
+// [name, lon, lat, height, shown while the camera distance is between these two]
+const PLACES = [ ["UTAH",-111.6,39.2,0,420,9999,"state"], ["Great Salt Lake",-112.55,41.12,0,60,1700,"water"], ["Salt Lake City",-111.89,40.76,0,55,1700], ["Moab",-109.55,38.57,0,200,1700], ["St. George",-113.4,37.12,0,200,1700],
+  ["Utah Lake",-111.82,40.21,0,9.5,190,"water"], ["Mt. Timpanogos",-111.625,40.39,2.9,8,110], ["Y Mountain",-111.545,40.25,2.7,0,60] ];
+let filmOn = 0;
+function film(then) {
+  save.film = true; persist(); run++; const me = ++filmOn, map = $("map"), cloud = $("cloud"), say = t => $("filmText").textContent = t;
+  $("screen").hidden = $("hud").hidden = $("panel").hidden = true; $("film").hidden = false; map.hidden = false; cloud.style.opacity = 1; say("Way out west, in Utah...");
+  map.innerHTML = PLACES.map(p => `<span class="${p[6] || ""}">${p[0]}</span>`).join("") + `<b><svg viewBox="0 0 40 54" width="40" height="54" aria-hidden="true"><path d="M20 52 C8 34 3 27 3 18 a17 17 0 0 1 34 0 C37 27 32 34 20 52 Z" fill="#e8336f" stroke="#fff" stroke-width="3"/><circle cx="20" cy="18" r="6.5" fill="#fff"/></svg><i>Provo</i></b>`;
+  const tags = [...map.children], pin = tags.pop();
+  let done = false;
+  const finish = () => { if (done) return; done = true; filmOn++; cloud.style.opacity = 0; $("film").hidden = true; map.innerHTML = ""; World.earthClose(); World.stopFilm(); then(); };
+  on("skip", finish); $("skip").focus();
+  let t0 = null, warm = 0, stage2 = false; const END = 9;
+  const put = (el, [x, y, ok], a) => { el.style.transform = `translate(${x}px,${y}px)`; el.style.opacity = ok ? a : 0; };
+  const tick = now => {
+    if (me !== filmOn) return; requestAnimationFrame(tick);
+    // two frames of white first, while the land is being computed
+    if (warm < 2) { warm++; return; }
+    if (warm === 2) { warm++; World.earthOpen(); return; }
+    t0 = t0 ?? now; const t = (now - t0) / 1000;
+    if (t < END) {
+      const D = World.earthView(Math.max(0, Math.min(1, (t - 1.5) / 6.9)));
+      PLACES.forEach((p, i) => put(tags[i], World.earthPoint(p[1], p[2], p[3]), Math.max(0, Math.min(1, (D - p[4]) / (p[4] * .3 + .01), (p[5] - D) / (p[5] * .25)))));
+      put(pin, World.earthPoint(-111.66, 40.234), 1);
+      if (t > 3.6) say("...in a snowy town called Provo...");
+      cloud.style.opacity = t < 1 ? 1 - t : Math.max(0, (t - END + .6) / .55);
+    } else if (!stage2) {
+      stage2 = true; map.hidden = true; World.earthClose(); say("...somebody built a soda shop!");
+      World.buildFilm(kind => { if (kind === "lit") { sfx.yay(); say("Pebble Pop is open!"); } else sfx.hammer(); }, () => { if (me === filmOn) finish(); });
+    } else cloud.style.opacity = t < END + 2 ? Math.max(0, 1 - (t - END - .1) / .8) : 0;
+  };
+  requestAnimationFrame(tick);
+}
+
+/* ---------- buttons ---------- */
+$("trashBtn").innerHTML = icon("trash") + "Dump it"; $("serveBtn").innerHTML = icon("bell") + "Serve!";
+on("homeBtn", menu); on("serveBtn", serve);
+on("muteBtn", () => { const v = !(save.sound || save.music); save.sound = save.music = v; persist(); setMusic(); $("muteBtn").innerHTML = icon(v ? "soundOn" : "soundOff"); });
+on("trashBtn", () => { if (busy) return; drink = emptyDrink(); tab = "size"; seen = { size:1 }; sfx.dump(); World.newCup(drink); render(); });
+on("ticket", () => { if (!order) return; if (hidden) { if (mode !== "day") return; hidden = false; tip = 0; render(); } speak(orderSentence(), true); });
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (b && !pouring.on) { tab = b.dataset.tab; seen[tab] = 1; render(); } };
+$("choices").onclick = e => { const b = e.target.closest("button"); if (b) choose(b.dataset.id); };
+// pouring works by finger, mouse, or holding Space or Enter
+const pourBtn = e => { const b = e.target.closest && e.target.closest("#choices button, #bigPour"); return b && !b.closest("[hidden]") && (b.id === "bigPour" || tab === "soda") ? b : null; };
+addEventListener("pointerdown", e => { const b = e.button === 0 && pourBtn(e); if (b) pourStart(b.dataset.id, b); });
+["pointerup","pointercancel","blur"].forEach(t => addEventListener(t, pourStop));
+addEventListener("keydown", e => { if (e.key !== " " && e.key !== "Enter") return; const b = pourBtn(e); if (b) { e.preventDefault(); if (!e.repeat) pourStart(b.dataset.id, b); } });
+addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") pourStop(); });
+addEventListener("contextmenu", e => { if (!e.target.closest("input")) e.preventDefault(); });
+menu();
+</script>
+</body>
+</html>
